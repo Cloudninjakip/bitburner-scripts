@@ -1,0 +1,31 @@
+# NEXUS 3.0.0 — scalable continuous HWGW
+## Update or clean installation
+On HOME, stop old workers from the dashboard (if needed to free installer RAM), then paste:
+```
+wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3.js nexus-3-update.js;
+run nexus-3-update.js;
+```
+Wait for the installer to finish, then:
+```
+run start.js;
+```
+The full installer and update contain the same 27-script bundle. Existing settings, faction/favor data, stock history, purchased servers, and unrelated scripts are preserved. A settings backup is made. In-flight NEXUS workers are stopped and restarted under the new scheduler, so targets may need preparation. Reopen the dashboard at any time with `run nexus-ui.js;`. Existing 2.x incremental updaters are historical; do not run them over 3.x.
+
+## Pipeline
+- Adaptive/batch mode targets multiple servers concurrently when Target is auto. Manual target still pins exactly one server. The low-RAM basic fallback, XP mode, and manual Basic mode remain.
+- Continuously schedules hack, weaken, grow, weaken with separate landing slots. The scheduler no longer waits for an entire wave or enforces the old 32-batch cap. Targets are ranked and selected based on estimated demand, available worker memory, and process capacity.
+- Each action begins with an adjusted `additionalMsec` deadline. Hack and grow are atomic in HWGW; weakening may span hosts. Actual cores are used when Formulas.exe is available. New batches use current player/server stats and a conservative grow margin. Without Formulas, standard calls are used.
+- Independent preparation, batch rollback on partial launch failure, worker completion receipts on a controller-specific port, missing-worker audits, and resynchronization when money/security drift or timing violations occur.
+- The process budget ramps up based on available RAM (automatic max 6,000), and backs off in response to measured scheduler lag or timing failures. The landing gap adapts between 250 and 1,000 ms. Settings exposes an optional process cap (0 = automatic). These are safety controls; maximum RAM utilization is not guaranteed, especially when process capacity/timing is the bottleneck.
+- The maximum steal setting is a ceiling, subject to the minimum one-thread hack and safe batch fraction. When RAM is plentiful, the planner prefers larger profitable batches; when scarce it compares candidate batch profitability per GB. This is a heuristic, not a proof of global optimality.
+- Hash-generating Hacknet servers are excluded from the worker pool to avoid reducing hash production. HOME retains selected maintenance headroom when it fits.
+- After launch, expect an initial delay roughly equal to a target's weaken time before earnings start. Prepared targets can begin their pipeline while others prepare.
+
+## Dashboard
+New Pipeline tab: selected targets, preparation, queued (awaiting hack) and settling batches, RAM utilization by host, active processes and automatic cap, timing gap, lag, failures and resyncs, actual worker-reported hacking income (one-second/minute/hour samples), average realized income per completed batch, target-specific income, projected steady-state income, and game-reported money-source rates (including expenses). The module rates cover all game activity, not only NEXUS. Estimates are not guarantees; actual worker receipts restart when the engine restarts. Basic engine does not supply the new pipeline telemetry.
+
+## Cloud
+Automatic server purchases now require high utilization, evidence that RAM is limiting rather than process capacity, and an estimated payback inside the configured limit (default 30 minutes). Small early-game networks can still bootstrap if constrained. Existing servers are never deleted. The estimate assumes half the current projected income per worker GB as a conservative approximation, not a guarantee. The original cash reserve and purchase-budget percentage remain enforced. A blocked upgrade displays its reason.
+
+## Validation and known limits
+Syntax checked all embedded modules and installer. Deterministic mock runs cover standard and Formulas planners, multiple concurrent pipelines, recurring completions, missing worker recovery, launch rollback, RAM/placement limits, deadline spacing, process cap, rolling income and cloud demand/ROI. Not tested inside a live Bitburner session; browser throttling, rapid skill changes, and heavy late-game simulation can still affect timing. Use the Pipeline tab to identify any lag or repeated resyncs. Keep the game running in the foreground when possible.
