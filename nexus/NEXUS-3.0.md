@@ -1,9 +1,9 @@
-# NEXUS 3.0.0 — scalable continuous HWGW
+# NEXUS 3.0.1 — scalable continuous HWGW
 ## Update or clean installation
 On HOME, stop old workers from the dashboard (if needed to free installer RAM), then paste:
 ```
-wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3.js nexus-3-update.js;
-run nexus-3-update.js;
+wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-1.js nexus-3-0-1-update.js;
+run nexus-3-0-1-update.js;
 ```
 Wait for the installer to finish, then:
 ```
@@ -29,3 +29,6 @@ Automatic server purchases now require high utilization, evidence that RAM is li
 
 ## Validation and known limits
 Syntax checked all embedded modules and installer. Deterministic mock runs cover standard and Formulas planners, multiple concurrent pipelines, recurring completions, missing worker recovery, launch rollback, RAM/placement limits, deadline spacing, process cap, rolling income and cloud demand/ROI. Not tested inside a live Bitburner session; browser throttling, rapid skill changes, and heavy late-game simulation can still affect timing. Use the Pipeline tab to identify any lag or repeated resyncs. Keep the game running in the foreground when possible.
+
+## 3.0.1 compatibility fix
+Migrated completion messaging to the supported `ns.port.getHandle`, `NetscriptPort.isEmpty` and `ns.port.tryWrite` methods. Removed deprecated calls from the controller and all three worker scripts. Existing NEXUS 3.0 settings are preserved. The mock suite now checks the new API and worker receipt retry behavior.

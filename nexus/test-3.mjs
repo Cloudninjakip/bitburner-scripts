@@ -53,7 +53,7 @@ async function simulate(useFormula,injectFailure){
  const ns={
   pid:7,disableLog(){},print(){},getResetInfo:()=>({currentNode:1,ownedSF:new Map()}),
   sleep:async ms=>{step(now+ms);if(now>1160000)throw Error('END');},
-  getPortHandle:()=>({clear:()=>queue.splice(0),empty:()=>!queue.length,read:()=>queue.shift()}),
+  port:{getHandle:()=>({clear:()=>queue.splice(0),isEmpty:()=>!queue.length,read:()=>queue.shift()})},
   read:f=>f==='nexus-settings.txt'?JSON.stringify(config):'',write:async(f,s)=>{if(f==='nexus-status.txt') reports.push(JSON.parse(s));},
   scan:h=>h==='home'?names.slice(1):['home'],hasRootAccess:()=>true,
   getServer:h=>({...servers[h]}),getServerMaxMoney:h=>servers[h].moneyMax,getServerMoneyAvailable:h=>h==='home'?actual:servers[h].moneyAvailable,
@@ -87,6 +87,14 @@ async function simulate(useFormula,injectFailure){
  console.log('Simulation',useFormula?'Formulas':'standard',injectFailure?'with failures':'normal', 'reports',good.length,'actual',last.pipeline.actualMoney,'completed',last.pipeline.targets.map(t=>t.completed),'resyncs',last.pipeline.resyncs,'launch failures',last.pipeline.failedLaunches);
 }
 await simulate(false,false);await simulate(true,false);await simulate(true,true);
+for (const [letter,action,kind] of [['h','hack',0],['g','grow',1],['w','weaken',2]]){
+ const {main:worker}=await import(pathToFileURL(join(tmp,'nexus-'+letter+'.js')));
+ const events=[];let attempts=0;
+ const ns={args:['alpha',0,1,'immediate',7,250],pid:9,[action]:async()=>123,port:{tryWrite:(id,event)=>{assert.equal(id,7);if(++attempts===1)return false;events.push(JSON.parse(event));return true;}},sleep:async()=>{}};
+ await worker(ns);assert.equal(events.length,1);assert.equal(events[0].i,kind);assert.equal(events[0].pid,9);assert.equal(events[0].amount,123);
+}
+console.log('PASS: all three workers use current ns.port.tryWrite API, including retry');
+
 console.log('PASS: placement, spacing, auto scaling, source rates, ROI, continuous multi-target scheduling, recovery, rollback');
 
 {
@@ -97,7 +105,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.0'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.1'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}
