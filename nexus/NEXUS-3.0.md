@@ -1,9 +1,9 @@
-# NEXUS 3.0.1 — scalable continuous HWGW
+# NEXUS 3.0.2 — scalable continuous HWGW
 ## Update or clean installation
 On HOME, stop old workers from the dashboard (if needed to free installer RAM), then paste:
 ```
-wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-1.js nexus-3-0-1-update.js;
-run nexus-3-0-1-update.js;
+wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-2.js nexus-3-0-2-update.js;
+run nexus-3-0-2-update.js;
 ```
 Wait for the installer to finish, then:
 ```
@@ -32,3 +32,10 @@ Syntax checked all embedded modules and installer. Deterministic mock runs cover
 
 ## 3.0.1 compatibility fix
 Migrated completion messaging to the supported `ns.port.getHandle`, `NetscriptPort.isEmpty` and `ns.port.tryWrite` methods. Removed deprecated calls from the controller and all three worker scripts. Existing NEXUS 3.0 settings are preserved. The mock suite now checks the new API and worker receipt retry behavior.
+
+## 3.0.2 utilization update
+- Expands automatic target selection based on observed *productive* RAM usage, not purely estimated full pipelines. Prepares multiple additional ranked targets while existing targets warm up. Preparation is capped to avoid starving income batches.
+- Default spare-RAM XP fallback runs weaken on a separate target, with a configurable utilization goal (95% by default). XP workers are chunked and preemptible: money/preparation reclaim their RAM and process slots without stopping unrelated HWGW batches. The target goal is not a hard maximum. Manual target still pins money generation to that host. Pure XP mode remains unchanged. Filler can be disabled in Settings.
+- Process ceiling can grow beyond the previous automatic 6,000 limit when measured money-worker RAM density justifies it, with a safety ceiling of 10,000 and lag-based throttling. A manual override still takes precedence.
+- Pipeline reports money, prep, XP, actual free and reclaimable RAM separately; cloud ROI ignores XP filler so high utilization alone does not drive purchases.
+- Tests cover additional parallel preparation, XP utilization over 90%, preemption, manual pinning, ROI guard, and legacy scheduler recovery. This does not guarantee live utilization or immediate money, especially after a reset. Heavy XP changes can still increase skill and trigger target resync.
