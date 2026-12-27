@@ -102,6 +102,68 @@ for (const [letter,action,kind] of [['h','hack',0],['g','grow',1],['w','weaken',
 }
 console.log('PASS: all three workers use current ns.port.tryWrite API, including retry');
 
+const {startupPlan}=await import(pathToFileURL(join(tmp,'nexus-start-plan.js')));
+const costs={boot:10,supervisor:4,dashboard:20,basic:18,batch:23,worker:1.75};
+assert.equal(startupPlan(32,32,{mode:'adaptive',reserve:1},costs,true).full,false);
+assert.equal(startupPlan(32,32,{mode:'adaptive',reserve:1},costs,true).bootFits,true);
+assert.equal(startupPlan(64,64,{mode:'adaptive',reserve:1},costs,true).full,true);
+assert.equal(startupPlan(64,64,{mode:'adaptive',reserve:1},{...costs,dashboard:40},true).full,false);
+assert.equal(startupPlan(64,64,{mode:'adaptive',reserve:1},{...costs,dashboard:40},false).full,true);
+const {main:launcher}=await import(pathToFileURL(join(tmp,'start.js')));
+for(const [max,expected] of [[32,'nexus-boot.js'],[128,'nexus-supervisor.js']]){
+ const ram={'start.js':4,'nexus-boot.js':10,'nexus-supervisor.js':4,'dashboard.js':20,'nexus-core.js':18,'nexus-batch.js':23,'nexus-h.js':1.7,'nexus-g.js':1.75,'nexus-w.js':1.75};
+ let spawned='';
+ const ns={args:[],getHostname:()=> 'home',getScriptName:()=> 'start.js',read:()=>JSON.stringify({enabled:true,paused:false,reserve:1,mode:'adaptive'}),ps:()=>[],getScriptRam:f=>ram[f]||0,getServerMaxRam:()=>max,getServerUsedRam:()=>4,tprint(){},spawn:(f,opts,mode)=>{spawned=f;assert.equal(opts.spawnDelay,0);assert.equal(mode,'auto-ui');throw Error('SPAWN');}};
+ try{await launcher(ns);}catch(e){assert.equal(e.message,'SPAWN');}assert.equal(spawned,expected);
+}
+console.log('PASS: launcher picks bootstrap at 32 GB and full controller when it fits');
+const {main:boot}=await import(pathToFileURL(join(tmp,'nexus-boot.js')));
+async function simulateBoot(promote){
+ const original=Date.now;let now=1000000,pid=10,money=1000,homeRam=32,spawned=false,uiStarted=false,peak=0,optionalRuns=0;
+ Date.now=()=>now;
+ const c={root:true,enabled:true,paused:false,hacking:true,target:'auto',mode:'adaptive',reserve:1,cash:0,steal:25,hacknet:true,xpFill:true};
+ const names=['home','n00dles','foodnstuff','sigma-cosmetics','joesguns','iron-gym'];
+ const root=new Set(['home']),files=new Set(['NUKE.exe']),jobs=new Map(),reports=[];
+ const servers=Object.fromEntries(names.map((h,i)=>[h,{max:i===0?0:i*1e6,money:i===0?0:i*10000,sec:i===0?1:2,ram:i===0?32:i===1?4:8}]));
+ const scost=f=>f==='nexus-boot.js'?10:f==='nexus-lite-ui.js'?2:f==='nexus-supervisor.js'?4:f==='dashboard.js'?20:f==='nexus-batch.js'?23:f==='nexus-core.js'?18:f==='nexus-ui.js'?2:f==='nexus-hacknet.js'?5:f.includes('-h.js')?1.7:1.75;
+ const used=h=>(h==='home'?10+(uiStarted?2:0):0)+[...jobs.values()].filter(j=>j.host===h).reduce((n,j)=>n+j.threads*scost(j.filename),0);
+ const ns={
+  pid:1,args:[],getHostname:()=> 'home',disableLog(){},print(){},tprint(){},getResetInfo:()=>({currentNode:1,ownedSF:new Map()}),
+  getScriptRam:scost,getServerMaxRam:h=>h==='home'?homeRam:servers[h].ram,getServerUsedRam:used,
+  getServerMaxMoney:h=>servers[h].max,getServerMoneyAvailable:h=>h==='home'?money:servers[h].money,
+  getServerSecurityLevel:h=>servers[h].sec,getServerMinSecurityLevel:()=>1,getServerRequiredHackingLevel:()=>1,getHackingLevel:()=>10,
+  getWeakenTime:h=>2000+names.indexOf(h)*500,hackAnalyze:()=>.02,hackAnalyzeChance:()=>.9,growthAnalyze:(h,m)=>Math.log(m)/Math.log(1.5),weakenAnalyze:()=>.05,
+  scan:h=>h==='home'?names.slice(1):['home'],hasRootAccess:h=>root.has(h),nuke:h=>root.add(h),getServerNumPortsRequired:()=>0,
+  fileExists:(f,h)=>files.has(f)||f.startsWith('nexus-'),scp:async()=>true,
+  ps:h=>[...(h==='home'?[{filename:'nexus-boot.js',pid:1,threads:1,args:[]},...(uiStarted?[{filename:'nexus-lite-ui.js',pid:2,threads:1,args:[]}]:[])]:[]),...[...jobs.entries()].filter(([,j])=>j.host===h).map(([p,j])=>({...j,pid:p}))],
+  kill:id=>{if(id===2){uiStarted=false;return true;}return jobs.delete(id);},
+  exec:(filename,host,threads,...args)=>{
+   if(used(host)+threads*scost(filename)>ns.getServerMaxRam(host)+1e-8)return 0;
+   if(filename==='nexus-lite-ui.js'){uiStarted=true;return 2;}
+   if(filename==='nexus-hacknet.js')optionalRuns++;
+   const id=++pid;jobs.set(id,{filename,host,threads,args,end:now+(filename==='nexus-hacknet.js'?500:2000)});return id;
+  },
+  spawn:(f,opts,mode)=>{assert.equal(f,'nexus-supervisor.js');assert.equal(mode,'auto-ui');assert.equal(jobs.size,0,'boot workers stopped before transition');spawned=true;throw Error('SPAWN');},
+  read:f=>f==='nexus-settings.txt'?JSON.stringify(c):'',write:async(f,data)=>{if(f==='nexus-status.txt')reports.push(JSON.parse(data));},
+  sleep:async ms=>{
+   now+=ms;for(const [id,j] of jobs){if(j.end>now)continue;const s=servers[j.args[0]];
+    if(j.filename==='nexus-boot-h.js'){const amount=s.money*Math.min(.9,j.threads*.02);s.money-=amount;money+=amount;s.sec+=j.threads*.002;}
+    else if(j.filename==='nexus-boot-w.js')s.sec=Math.max(1,s.sec-j.threads*.05);
+    else if(j.filename==='nexus-boot-g.js'){s.money=Math.min(s.max,(s.money+j.threads)*1.5**j.threads);s.sec+=j.threads*.004;}
+    jobs.delete(id);
+   }
+   peak=Math.max(peak,used('home'));assert(used('home')<=homeRam+1e-6);
+   if(promote&&now>1050000)homeRam=128;
+   if(spawned||now>1100000)throw Error('END');
+  }
+ };
+ try{await boot(ns);}catch(e){assert.equal(e.message,'END');}finally{Date.now=original;}
+ assert(reports.length>=20);assert(reports.some(r=>r.threads>0));assert(reports.some(r=>r.rooted===names.length));assert(reports.some(r=>r.bootstrapInfo.ui));assert(money>1000,'bootstrap earns money');assert(optionalRuns>0,'optional module can run');assert.equal(spawned,promote);
+ console.log('PASS: 32 GB bootstrap',promote?'automatic handoff after RAM upgrade':'continued earnings', 'money',Math.round(money),'peak HOME RAM',peak.toFixed(2));
+}
+await simulateBoot(false);await simulateBoot(true);
+
+
 console.log('PASS: placement, spacing, auto scaling, source rates, ROI, continuous multi-target scheduling, recovery, rollback');
 
 {
@@ -112,7 +174,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.2'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.3'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}

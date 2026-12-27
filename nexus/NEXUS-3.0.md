@@ -1,15 +1,15 @@
-# NEXUS 3.0.2 — scalable continuous HWGW
+# NEXUS 3.0.3 — scalable continuous HWGW
 ## Update or clean installation
 On HOME, stop old workers from the dashboard (if needed to free installer RAM), then paste:
 ```
-wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-2.js nexus-3-0-2-update.js;
-run nexus-3-0-2-update.js;
+wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-3.js nexus-3-0-3-update.js;
+run nexus-3-0-3-update.js;
 ```
 Wait for the installer to finish, then:
 ```
 run start.js;
 ```
-The full installer and update contain the same 27-script bundle. Existing settings, faction/favor data, stock history, purchased servers, and unrelated scripts are preserved. A settings backup is made. In-flight NEXUS workers are stopped and restarted under the new scheduler, so targets may need preparation. Reopen the dashboard at any time with `run nexus-ui.js;`. Existing 2.x incremental updaters are historical; do not run them over 3.x.
+The full installer and update contain the same bundled script set. Existing settings, faction/favor data, stock history, purchased servers, and unrelated scripts are preserved. A settings backup is made. In-flight NEXUS workers are stopped and restarted under the new scheduler, so targets may need preparation. Reopen the dashboard at any time with `run nexus-ui.js;`. Existing 2.x incremental updaters are historical; do not run them over 3.x.
 
 ## Pipeline
 - Adaptive/batch mode targets multiple servers concurrently when Target is auto. Manual target still pins exactly one server. The low-RAM basic fallback, XP mode, and manual Basic mode remain.
@@ -39,3 +39,11 @@ Migrated completion messaging to the supported `ns.port.getHandle`, `NetscriptPo
 - Process ceiling can grow beyond the previous automatic 6,000 limit when measured money-worker RAM density justifies it, with a safety ceiling of 10,000 and lag-based throttling. A manual override still takes precedence.
 - Pipeline reports money, prep, XP, actual free and reclaimable RAM separately; cloud ROI ignores XP filler so high utilization alone does not drive purchases.
 - Tests cover additional parallel preparation, XP utilization over 90%, preemption, manual pinning, ROI guard, and legacy scheduler recovery. This does not guarantee live utilization or immediate money, especially after a reset. Heavy XP changes can still increase skill and trigger target resync.
+
+## 3.0.3 low-RAM BitNode bootstrap
+- `start.js` measures actual script RAM costs and automatically selects lightweight bootstrap below 64 GB HOME, or whenever the full controller/dashboard plus worker headroom cannot fit. No full dashboard/supervisor is needed during bootstrap.
+- Boot uses minimal one-operation hack/grow/weaken scripts, auto-rooting, live basic target estimates and concurrent simple actions across eligible targets. Prefer relatively quick and inexpensive preparation; spare RAM can farm XP. It doesn't need Formulas.exe or Singularity.
+- A lightweight dashboard opens only when it fits with at least two worker threads. `run start.js no-ui;` leaves more RAM for workers. `run nexus-ui.js;` reopens the appropriate dashboard. Lite panel offers core controls and reads status without loading high-RAM APIs.
+- Optional modules remain opt-in and rotate when they fit; chosen modules receive temporary HOME headroom. Cash reserve and spending budget remain unchanged. Large or locked APIs are deferred. HOME upgrades still require Singularity unless upgraded manually.
+- Auto handoff to normal supervisor/dashboard when actual measured costs, user reserve and working headroom fit. In-flight boot workers are stopped at the handoff. The full scheduler is unchanged except for version and startup logic.
+- Tests simulate 32 GB HOME, rooting and worker earnings, optional module scheduling, and promotion after a RAM upgrade. Mock script costs are illustrative; live BitNode costs differ. In extreme RAM-restricted scenarios the bootstrap itself may not fit; try `run nexus-boot.js no-ui;` if the launcher is the restriction.
