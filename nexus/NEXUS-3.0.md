@@ -1,9 +1,9 @@
-# NEXUS 3.0.3 — scalable continuous HWGW
+# NEXUS 3.0.4 — scalable continuous HWGW
 ## Update or clean installation
 On HOME, stop old workers from the dashboard (if needed to free installer RAM), then paste:
 ```
-wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-3.js nexus-3-0-3-update.js;
-run nexus-3-0-3-update.js;
+wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-4.js nexus-3-0-4-update.js;
+run nexus-3-0-4-update.js;
 ```
 Wait for the installer to finish, then:
 ```
@@ -47,3 +47,6 @@ Migrated completion messaging to the supported `ns.port.getHandle`, `NetscriptPo
 - Optional modules remain opt-in and rotate when they fit; chosen modules receive temporary HOME headroom. Cash reserve and spending budget remain unchanged. Large or locked APIs are deferred. HOME upgrades still require Singularity unless upgraded manually.
 - Auto handoff to normal supervisor/dashboard when actual measured costs, user reserve and working headroom fit. In-flight boot workers are stopped at the handoff. The full scheduler is unchanged except for version and startup logic.
 - Tests simulate 32 GB HOME, rooting and worker earnings, optional module scheduling, and promotion after a RAM upgrade. Mock script costs are illustrative; live BitNode costs differ. In extreme RAM-restricted scenarios the bootstrap itself may not fit; try `run nexus-boot.js no-ui;` if the launcher is the restriction.
+
+## 3.0.4 Lite UI log fix
+The Lite UI disables automatic Netscript logging before rendering, preventing recurring sleep/read/write messages from pushing the controls out of the floating window. Existing 3.0.3 users can download and run `nexus/lite-ui-fix.js` to replace only the Lite UI; existing hacking workers and settings are untouched. The bootstrap automatically reopens the panel when RAM permits.

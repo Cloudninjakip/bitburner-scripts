@@ -174,7 +174,23 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.3'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.4'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+// Tail UI must disable auto logging before displaying controls or entering sleep.
+const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
+const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
+let logging=true,rendered=false;
+try{
+ await lite({args:['tail'],disableLog:x=>{assert.equal(x,'ALL');logging=false;},read:()=>'',write:async()=>{},printRaw:()=>{assert.equal(logging,false);rendered=true;},ui:{openTail:()=>{}},sleep:async()=>{assert(rendered&&!logging);throw Error('END');}});
+}catch(e){assert.equal(e.message,'END');}finally{globalThis.React=oldReact;}
+assert(rendered);
+const hotfixSrc=readFileSync(new URL('./lite-ui-fix.js',import.meta.url),'utf8');
+writeFileSync(join(tmp,'lite-ui-fix.mjs'),hotfixSrc);
+const {main:hotfix}=await import(pathToFileURL(join(tmp,'lite-ui-fix.mjs')));
+const stopped=[];let patched='';
+await hotfix({getHostname:()=> 'home',ps:()=>[{filename:'nexus-lite-ui.js',pid:1},{filename:'nexus-boot.js',pid:2},{filename:'nexus-boot-h.js',pid:3}],kill:id=>stopped.push(id),write:async(f,src)=>{assert.equal(f,'nexus-lite-ui.js');patched=src;},tprint:()=>{}});
+assert.deepEqual(stopped,[1]);assert(patched.includes("ns.disableLog('ALL')"));
+console.log('PASS: tail logging disabled before render and hotfix stops only Lite UI');
+
 
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}
