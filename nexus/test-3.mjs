@@ -180,13 +180,13 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.8'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.0'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
 let logging=true,rendered=false;
 try{
- await lite({args:['tail'],disableLog:x=>{assert.equal(x,'ALL');logging=false;},read:()=>'',write:async()=>{},printRaw:()=>{assert.equal(logging,false);rendered=true;},ui:{openTail:()=>{}},sleep:async()=>{assert(rendered&&!logging);throw Error('END');}});
+ await lite({getResetInfo:()=>({currentNode:1,ownedSF:new Map(),lastNodeReset:1,lastAugReset:1}),args:['tail'],disableLog:x=>{assert.equal(x,'ALL');logging=false;},read:()=>'',write:async()=>{},printRaw:()=>{assert.equal(logging,false);rendered=true;},ui:{openTail:()=>{}},sleep:async()=>{assert(rendered&&!logging);throw Error('END');}});
 }catch(e){assert.equal(e.message,'END');}finally{globalThis.React=oldReact;}
 assert(rendered);
 const hotfixSrc=readFileSync(new URL('./lite-ui-fix.js',import.meta.url),'utf8');
@@ -218,15 +218,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.0'));assert(!newerVersion('3.0.8'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.1'));assert(!newerVersion('3.1.0'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.0.8',true,false],['3.0.9',false,false],['3.0.9',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.0',true,false],['3.1.1',false,false],['3.1.1',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.0.9 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.1 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.0.8'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.0'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -282,14 +282,71 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
 {
  const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
  const previousReact=globalThis.React;
- globalThis.React={createElement:(type,props,...children)=>typeof type==='function'?type():({type,props,children}),useState:value=>[value,()=>{}],useEffect(){}};
+ globalThis.React={createElement:(type,props,...children)=>typeof type==='function'?type(props||{}):({type,props,children}),useState:value=>[value,()=>{}],useEffect(){}};
  const data=new Map([['nexus-settings.txt','{"autoUpdate":false,"paused":true}']]);
  let clicked=false;
  function visit(node){if(!node||typeof node!=='object')return;if(node.type==='button'&&node.children[0]==='Check for updates now'){node.props.onClick();clicked=true;}for(const c of node.children||[])visit(c);}
  try{
-  await lite({args:['tail'],disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),printRaw:visit,ui:{openTail(){}},ps:()=>[{filename:'nexus-boot.js',pid:2}],sleep:async()=>{throw Error('END');}});
+  await lite({getResetInfo:()=>({currentNode:1,ownedSF:new Map(),lastNodeReset:1,lastAugReset:1}),args:['tail'],disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),printRaw:visit,ui:{openTail(){}},ps:()=>[{filename:'nexus-boot.js',pid:2}],sleep:async()=>{throw Error('END');}});
  }catch(e){assert.equal(e.message,'END');}finally{globalThis.React=previousReact;}
  assert(clicked);assert.equal(data.get('nexus-update-request.txt'),'now');assert.equal(data.get('nexus-settings.txt'),'{"autoUpdate":false,"paused":true}');
  console.log('PASS: actual Lite dashboard render, click and event queue produce a manual update request');
+}
+
+// 3.1.0 augmentation and faction progression regressions.
+{
+ const {queuedAugs,purchasePlan,cityAllowed,buildPlan,NFG}=await import(pathToFileURL(join(tmp,'nexus-aug-plan.js')));
+ const {settings}=await import(pathToFileURL(join(tmp,'nexus-common.js')));
+ const {augConfigKey,augEpoch,requestInstall,validRequest,augTask,AUG_STATUS,AUG_REQUEST,AUG_ACTION}=await import(pathToFileURL(join(tmp,'nexus-aug-control.js')));
+ const {main:scan}=await import(pathToFileURL(join(tmp,'nexus-aug-scan.js')));
+ const {main:buy}=await import(pathToFileURL(join(tmp,'nexus-aug-buy.js')));
+ const {main:activity}=await import(pathToFileURL(join(tmp,'nexus-aug-activity.js')));
+ const {main:install}=await import(pathToFileURL(join(tmp,'nexus-aug-install.js')));
+ assert.deepEqual(queuedAugs(['Base',NFG],['Base',NFG,NFG,'New']),[NFG,'New']);
+ const f={CyberSec:{name:'CyberSec',rep:100,joined:true,workTypes:['hacking']}};
+ const a=[{name:'A',price:10,rep:5,prereqs:[],factions:['CyberSec'],stats:{}},{name:'B',price:100,rep:5,prereqs:['A'],factions:['CyberSec'],stats:{}}];
+ assert.deepEqual(purchasePlan(a,f,[],300,1.9).order.map(x=>x.name),['A','B']);
+ assert.equal(purchasePlan(a,f,['A'],120,1.9).order[0].name,'B');
+ assert(!cityAllowed('Aevum',{augCityFaction:'none'},[]));assert(cityAllowed('Aevum',{augCityFaction:'west'},[]));assert(!cityAllowed('Chongqing',{augCityFaction:'east'},['Aevum']));
+ let owned=[],installed=[],factions=['CyberSec'],invites=[],work=null,resetCalls=0,purchases=0,joined=0,rep=100,cash=1000;
+ const config={augMode:'semi-automatic',augMinCount:1,augMinMinutes:0,augWaitMinutes:0,augNfg:false,augFavor:false,augReserve:0,cash:0,augBudget:100,augJoin:true,augWork:true,bootSaveCash:false};
+ const data=new Map([['nexus-settings.txt',JSON.stringify(config)],['nexus-startup.txt','full']]);
+ const ns={args:[],read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),getResetInfo:()=>({currentNode:4,ownedSF:new Map(),ownedAugs:new Map(),lastNodeReset:1,lastAugReset:1}),getPlayer:()=>({factions,skills:{hacking:100,intelligence:0},mults:{faction_rep:1}}),getFavorToDonate:()=>150,getServerMoneyAvailable:()=>cash,fileExists:()=>true,
+  singularity:{getOwnedAugmentations:include=>include?[...owned]:[...installed],checkFactionInvitations:()=>invites,getCurrentWork:()=>work,getFactionRep:()=>rep,getFactionFavor:()=>0,getFactionWorkTypes:()=>['hacking'],getAugmentationsFromFaction:()=>['A','B'],getAugmentationPrice:n=>n==='A'?10:100,getAugmentationRepReq:()=>5,getAugmentationPrereq:n=>n==='B'?['A']:[],getAugmentationStats:()=>({hacking:1.1}),purchaseAugmentation:(f,n)=>{owned.push(n);purchases++;return true;},getFactionEnemies:()=>[],joinFaction:n=>{factions.push(n);invites=invites.filter(x=>x!==n);joined++;return true;},workForFaction:(f,t)=>{work={type:'FACTION',factionName:f,factionWorkType:t,cyclesWorked:0};return true;},installAugmentations:s=>{assert.equal(s,'start.js');resetCalls++;return true;}}};
+ await scan(ns);let s=JSON.parse(data.get(AUG_STATUS));assert(!s.error,s.error);assert.equal(s.action.type,'buy');assert.equal(s.action.name,'A');await buy(ns);assert.equal(purchases,1);
+ await scan(ns);s=JSON.parse(data.get(AUG_STATUS));assert.equal(s.action.name,'B');await buy(ns);assert.equal(purchases,2);
+ await scan(ns);s=JSON.parse(data.get(AUG_STATUS));assert(s.plan.ready);assert.notEqual(s.action?.type,'install','semi never installs without consent');await install(ns);assert.equal(resetCalls,0);
+ let c=settings(ns);assert.equal(await requestInstall(ns,c,s),'Installation authorized for the displayed queue (expires in 5 min)');
+ await scan(ns);s=JSON.parse(data.get(AUG_STATUS));assert.equal(s.action.type,'install');assert(validRequest(JSON.parse(data.get(AUG_REQUEST)),augEpoch(ns),owned));await install(ns);assert.equal(resetCalls,1);assert.equal(data.get(AUG_REQUEST),'');
+ // Changed queue invalidates the prior authorization even if the action was planned.
+ await scan(ns);s=JSON.parse(data.get(AUG_STATUS));await requestInstall(ns,c,s);await scan(ns);owned.push('Different');await install(ns);assert.equal(resetCalls,1);
+ owned=['A','B'];invites=['NiteSec','Aevum'];await scan(ns);s=JSON.parse(data.get(AUG_STATUS));assert.equal(s.action.type,'join');assert.equal(s.action.faction,'NiteSec');await activity(ns);assert.equal(joined,1);
+ // Manual mode is planning-only.
+ config.augMode='manual';data.set('nexus-settings.txt',JSON.stringify(config));owned=[];await scan(ns);s=JSON.parse(data.get(AUG_STATUS));assert.equal(s.action,null);await buy(ns);assert.equal(purchases,2);
+ // Fully automatic still refuses to reset during user work.
+ config.augMode='fully-automatic';data.set('nexus-settings.txt',JSON.stringify(config));owned=['A','B'];work={type:'CREATE_PROGRAM'};await scan(ns);s=JSON.parse(data.get(AUG_STATUS));assert.notEqual(s.action?.type,'install');work=null;await scan(ns);s=JSON.parse(data.get(AUG_STATUS));assert.equal(s.action.type,'install');
+ // Dedicated hacker faction backdoor worker follows discovered route and returns home.
+ const {main:unlock}=await import(pathToFileURL(join(tmp,'nexus-faction-unlock.js')));
+ let connected='home',backdoored=false;const n={...ns,scan:h=>h==='home'?['CSEC']:['home'],getServer:h=>({isConnectedTo:h===connected,hasAdminRights:true,requiredHackingSkill:50,backdoorInstalled:h==='CSEC'&&backdoored}),singularity:{...ns.singularity,connect:h=>{connected=h;return true;},installBackdoor:async()=>{assert.equal(connected,'CSEC');backdoored=true;}}};
+ config.augCompany=false;data.set('nexus-settings.txt',JSON.stringify(config));factions=[];await unlock(n);assert(backdoored);assert.equal(connected,'home');
+ console.log('PASS: augmentation dependency plan, actual scan/purchase, semi/manual/auto reset safeguards, changed queue, city conflict and invite joining, automatic backdoor');
+}
+
+{
+ const {settings,gameAccess}=await import(pathToFileURL(join(tmp,'nexus-common.js')));
+ const {augConfigKey,augEpoch,AUG_STATUS}=await import(pathToFileURL(join(tmp,'nexus-aug-control.js')));
+ const {main:activity}=await import(pathToFileURL(join(tmp,'nexus-aug-activity.js')));
+ const {main:company}=await import(pathToFileURL(join(tmp,'nexus-faction-company.js')));
+ const state={augMode:'semi-automatic',augWork:true,augDonate:true,augDonationBudget:100,cash:0,augReserve:0,augBudget:100,augCompany:true,augCompanyTarget:'ECorp',augUnlock:true};
+ const data=new Map([['nexus-settings.txt',JSON.stringify(state)],['nexus-startup.txt','full']]);let work=null,workStarts=0,donations=0,companyStarts=0;
+ const ns={args:[],read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),getResetInfo:()=>({currentNode:4,ownedSF:new Map(),lastNodeReset:1,lastAugReset:1}),getServerMoneyAvailable:()=>1e9,getFavorToDonate:()=>150,fileExists:()=>true,getPlayer:()=>({factions:['CyberSec'],skills:{hacking:100,intelligence:0},jobs:{ECorp:'Software Intern'},mults:{faction_rep:1}}),
+  singularity:{getCurrentWork:()=>work,getFactionWorkTypes:()=>['hacking'],getFactionRep:()=>0,getFactionFavor:()=>150,getAugmentationRepReq:()=>100,getAugmentationPrice:()=>100,workForFaction:(f,t)=>{workStarts++;work={type:'FACTION',factionName:f,factionWorkType:t,cyclesWorked:0};return true;},donateToFaction:(f,amt)=>{assert.equal(amt,Math.ceil(100*1e6/.75));donations++;return true;},checkFactionInvitations:()=>[],getFactionInviteRequirements:()=>[{type:'companyReputation',company:'ECorp',reputation:400000}],getCompanyRep:()=>0,workForCompany:c=>{companyStarts++;work={type:'COMPANY',companyName:c,cyclesWorked:0};return true;}}};
+ const make=a=>data.set(AUG_STATUS,JSON.stringify({epoch:augEpoch(ns),time:Date.now(),key:augConfigKey(settings(ns)),action:a,work}));
+ assert.equal(gameAccess(ns).profile.FactionWorkRepGain,.75);
+ make({type:'work',faction:'CyberSec',rep:100,id:'work'});await activity(ns);assert.equal(workStarts,1);
+ work={type:'CREATE_PROGRAM'};make({type:'work',faction:'CyberSec',rep:100,id:'work'});await activity(ns);assert.equal(workStarts,1);
+ work=null;make({type:'donate',name:'A',faction:'CyberSec',rep:100,id:'donate'});await activity(ns);assert.equal(donations,1);
+ await company(ns);assert.equal(companyStarts,1);
+ console.log('PASS: live-style faction work, existing manual work protection, BN4 donation conversion, company work eligibility');
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}
