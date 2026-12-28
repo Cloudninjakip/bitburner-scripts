@@ -180,7 +180,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.0'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.1'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -218,15 +218,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.1'));assert(!newerVersion('3.1.0'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.2'));assert(!newerVersion('3.1.1'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.0',true,false],['3.1.1',false,false],['3.1.1',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.1',true,false],['3.1.2',false,false],['3.1.2',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.1 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.2 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.0'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.1'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -348,5 +348,37 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  work=null;make({type:'donate',name:'A',faction:'CyberSec',rep:100,id:'donate'});await activity(ns);assert.equal(donations,1);
  await company(ns);assert.equal(companyStarts,1);
  console.log('PASS: live-style faction work, existing manual work protection, BN4 donation conversion, company work eligibility');
+}
+
+// 3.1.1 boot investment and idle-work safeguards.
+{
+ const {portInvestment,main:buyPorts}=await import(pathToFileURL(join(tmp,'nexus-boot-ports.js')));
+ const {economy}=await import(pathToFileURL(join(tmp,'nexus-economy.js')));
+ const {main:planner,INCOME_PLAN,INCOME_OWNER}=await import(pathToFileURL(join(tmp,'nexus-boot-income-plan.js')));
+ const {main:income}=await import(pathToFileURL(join(tmp,'nexus-boot-income.js')));
+ const reset={currentNode:4,ownedSF:new Map(),ownedAugs:new Set(),lastNodeReset:1,lastAugReset:2},profile=economy(reset);
+ const c={enabled:true,paused:false,root:true,programs:true,programMode:'purchase-first',programTor:true,bootFastPorts:true,bootSaveCash:true,cash:1000000,homeBudget:100,homeTarget:256};
+ const servers=[{root:false,ports:1,ram:64},{root:false,ports:2,ram:128}];
+ assert.equal(portInvestment(c,profile,32,2000000,false,[],servers,null).name,'BruteSSH.exe');
+ assert.equal(portInvestment(c,profile,32,1500000,false,[],servers,null),null,'reserve');
+ assert.equal(portInvestment(c,profile,32,100000000,false,[],servers,null),null,'HOME affordable first');
+ assert.equal(portInvestment(c,profile,32,2000000,false,[],[{root:false,ports:2,ram:64}],null),null,'no immediate capacity');
+ assert.equal(portInvestment({...c,programMode:'create-only'},profile,32,2000000,false,[],servers,null),null);
+ let money=2000000,tor=false,work=null,hacking=10,started=0,stopped=0;const owned=new Set(['NUKE.exe']),data=new Map([['nexus-settings.txt',JSON.stringify(c)],['nexus-startup.txt','staged']]);
+ const ns={args:['bootstrap'],getResetInfo:()=>reset,read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),getServerMaxRam:h=>h==='home'?32:64,getServerMoneyAvailable:()=>money,
+  scan:h=>h==='home'?['server']:['home'],hasRootAccess:h=>h==='home',getServerNumPortsRequired:()=>1,hasTorRouter:()=>tor,fileExists:f=>owned.has(f),
+  getPlayer:()=>({skills:{hacking,intelligence:0}}),enums:{CrimeType:{a:'A',b:'B'}},singularity:{
+   purchaseTor:()=>{tor=true;money-=200000;return true},getDarkwebProgramCost:()=>500000,purchaseProgram:f=>{owned.add(f);money-=500000;return true},
+   getCrimeStats:n=>({time:1000,money:n==='A'?1000:5000}),getCrimeChance:n=>n==='A'?1:.1,getCurrentWork:()=>work,
+   commitCrime:n=>{started++;work={type:'CRIME',crimeType:n,cyclesWorked:0};return 1000},stopAction:()=>{stopped++;work=null;return true}
+  }};
+ await buyPorts(ns);assert(owned.has('BruteSSH.exe'));assert.equal(money,1300000);
+ await planner(ns);assert.equal(JSON.parse(data.get(INCOME_PLAN)).best.name,'A');
+ work={type:'FACTION',factionName:'CyberSec'};await income(ns);assert.equal(started,0);
+ work=null;await income(ns);assert.equal(started,1);assert(data.get(INCOME_OWNER));
+ hacking=100;await income(ns);assert.equal(stopped,1,'yield to next port opener');
+ hacking=10;await income(ns);assert.equal(started,2);ns.args=['release'];await income(ns);assert.equal(stopped,2);
+ work={type:'CRIME',crimeType:'B',cyclesWorked:1};await income(ns);assert.equal(stopped,2,'manual crime untouched');
+ console.log('PASS: startup port ROI, reserve and HOME-first policy; actual purchase, expected in-game income ranking, manual-work protection and release');
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}
