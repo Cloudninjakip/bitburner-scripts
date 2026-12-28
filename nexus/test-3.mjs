@@ -180,7 +180,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.6'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.7'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -200,7 +200,7 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
 
 }
 
-// 3.0.6 economy, staged engine, update validation, restart.
+// 3.0.7 economy, staged engine, update validation, restart.
 {
  const {economy,bootPolicy,homeProgress,newerVersion,updateDue}=await import(pathToFileURL(join(tmp,'nexus-economy.js')));
  const {stagedStartupPlan}=await import(pathToFileURL(join(tmp,'nexus-start-plan.js')));
@@ -218,20 +218,45 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.0'));assert(!newerVersion('3.0.6'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.0'));assert(!newerVersion('3.0.7'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.0.6',true,false],['3.0.7',false,false],['3.0.7',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.0.7',true,false],['3.0.8',false,false],['3.0.8',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.0.7 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.0.8 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.0.6'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.0.7'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
  await install({pid:9,args:['restart'],getHostname:()=> 'home',tprint(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),fileExists:f=>data.has(f),rm:f=>data.delete(f),scan:()=>[],hasRootAccess:()=>true,ps:()=>[],kill(){},spawn:(f,o,...a)=>{assert.equal(f,'start.js');restartArgs=a;}});
  assert.deepEqual(restartArgs,['keep-state']);assert.equal(data.get('nexus-settings.txt'),'{"enabled":true,"paused":true}');assert.equal(data.get('nexus-ui-mode.txt'),'tail');
  console.log('PASS: BN4/BN8/BN12 policy, HOME reserve and ETA, staged full engine, safe update validation, restart preserving pause/settings');
+}
+
+// 3.0.7 regression: loading a module is insufficient; actually execute its main.
+{
+ const {main:program}=await import(pathToFileURL(join(tmp,'nexus-programs.js')));
+ for(const [node,paused,initial,expected] of [[4,false,null,'Creating BruteSSH.exe'],[4,false,{type:'FACTION'},'Waiting: player busy with FACTION'],[4,true,null,'Disabled'],[1,false,null,'Locked: BitNode 4 or Source-File 4 required']]){
+  const data=new Map([['nexus-settings.txt',JSON.stringify({enabled:true,paused,programs:false})],['nexus-startup.txt','staged']]);
+  let work=initial,starts=0;
+  const ns={args:['bootstrap'],read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),
+   getResetInfo:()=>({currentNode:node,ownedSF:new Map(),ownedAugs:new Map(),lastAugReset:1,lastNodeReset:1}),
+   getPlayer:()=>({skills:{hacking:100,intelligence:0}}),ls:()=>[],fileExists:f=>f==='NUKE.exe',
+   singularity:{getCurrentWork:()=>work,isFocused:()=>false,createProgram:(name,focus)=>{assert.equal(name,'BruteSSH.exe');starts++;work={type:'CREATE_PROGRAM',programName:name,cyclesWorked:0};return true;}}};
+  await program(ns);
+  assert.equal(JSON.parse(data.get('nexus-program-status.txt')).state,expected);
+  assert.equal(starts,node===4&&!paused&&!initial?1:0);
+ }
+ // Every consumer of runtimeSettings must import the actual exported binding.
+ for(const [name,src] of Object.entries(files)){
+  if(name!=='nexus-common.js'&&/\bruntimeSettings\s*\(/.test(src)){
+   assert(/import\s*\{[^}]*\bruntimeSettings\b[^}]*\}\s*from\s*['"]nexus-common\.js['"]/.test(src),name+' must import runtimeSettings');
+  }
+  // Link each embedded module to catch missing exported bindings, not just syntax errors.
+  await import(pathToFileURL(join(tmp,name)));
+ }
+ console.log('PASS: actual program main in BN4 (creation/busy/paused/locked), runtimeSettings imports and all module links');
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}
