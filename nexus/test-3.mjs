@@ -117,11 +117,17 @@ for(const [max,expected] of [[32,'nexus-boot.js'],[128,'nexus-supervisor.js']]){
  try{await launcher(ns);}catch(e){assert.equal(e.message,'SPAWN');}assert.equal(spawned,expected);
 }
 console.log('PASS: launcher picks bootstrap at 32 GB and full controller when it fits');
+const {cashAction}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
+const early={m:1e6,money:40000,diff:2,wt:10000,ht:2500,gt:8000,pct:.01,chance:.8,growDouble:30,weakenPerThread:.05};
+assert.equal(cashAction(early,[8,8,8],.25,false).i,0,'harvest low but real cash first');
+assert.equal(cashAction({...early,chance:.2,diff:15},[8,8,8],.25,true).i,2,'weaken only if necessary');
+assert.equal(cashAction({...early,money:0},[8,8,8],.25,true).i,1,'grow empty target');
+console.log('PASS: cash-first decisions and necessary prep');
 const {main:boot}=await import(pathToFileURL(join(tmp,'nexus-boot.js')));
-async function simulateBoot(promote){
+async function simulateBoot(promote,saving=false){
  const original=Date.now;let now=1000000,pid=10,money=1000,homeRam=32,spawned=false,uiStarted=false,peak=0,optionalRuns=0;
  Date.now=()=>now;
- const c={root:true,enabled:true,paused:false,hacking:true,target:'auto',mode:'adaptive',reserve:1,cash:0,steal:25,hacknet:true,xpFill:true};
+ const c={root:true,enabled:true,paused:false,hacking:true,target:'auto',mode:'adaptive',reserve:1,cash:0,steal:25,hacknet:true,xpFill:true,bootSaveCash:saving};
  const names=['home','n00dles','foodnstuff','sigma-cosmetics','joesguns','iron-gym'];
  const root=new Set(['home']),files=new Set(['NUKE.exe']),jobs=new Map(),reports=[];
  const servers=Object.fromEntries(names.map((h,i)=>[h,{max:i===0?0:i*1e6,money:i===0?0:i*10000,sec:i===0?1:2,ram:i===0?32:i===1?4:8}]));
@@ -132,7 +138,7 @@ async function simulateBoot(promote){
   getScriptRam:scost,getServerMaxRam:h=>h==='home'?homeRam:servers[h].ram,getServerUsedRam:used,
   getServerMaxMoney:h=>servers[h].max,getServerMoneyAvailable:h=>h==='home'?money:servers[h].money,
   getServerSecurityLevel:h=>servers[h].sec,getServerMinSecurityLevel:()=>1,getServerRequiredHackingLevel:()=>1,getHackingLevel:()=>10,
-  getWeakenTime:h=>2000+names.indexOf(h)*500,hackAnalyze:()=>.02,hackAnalyzeChance:()=>.9,growthAnalyze:(h,m)=>Math.log(m)/Math.log(1.5),weakenAnalyze:()=>.05,
+  getWeakenTime:h=>2000+names.indexOf(h)*500,getHackTime:h=>500+names.indexOf(h)*125,getGrowTime:h=>1600+names.indexOf(h)*400,hackAnalyze:()=>.02,hackAnalyzeChance:()=>.9,growthAnalyze:(h,m)=>Math.log(m)/Math.log(1.5),weakenAnalyze:()=>.05,
   scan:h=>h==='home'?names.slice(1):['home'],hasRootAccess:h=>root.has(h),nuke:h=>root.add(h),getServerNumPortsRequired:()=>0,
   fileExists:(f,h)=>files.has(f)||f.startsWith('nexus-'),scp:async()=>true,
   ps:h=>[...(h==='home'?[{filename:'nexus-boot.js',pid:1,threads:1,args:[]},...(uiStarted?[{filename:'nexus-lite-ui.js',pid:2,threads:1,args:[]}]:[])]:[]),...[...jobs.entries()].filter(([,j])=>j.host===h).map(([p,j])=>({...j,pid:p}))],
@@ -158,10 +164,10 @@ async function simulateBoot(promote){
   }
  };
  try{await boot(ns);}catch(e){assert.equal(e.message,'END');}finally{Date.now=original;}
- assert(reports.length>=20);assert(reports.some(r=>r.threads>0));assert(reports.some(r=>r.rooted===names.length));assert(reports.some(r=>r.bootstrapInfo.ui));assert(money>1000,'bootstrap earns money');assert(optionalRuns>0,'optional module can run');assert.equal(spawned,promote);
+ assert(reports.length>=20);assert(reports.some(r=>r.threads>0));assert(reports.some(r=>r.rooted===names.length));assert(reports.some(r=>r.bootstrapInfo.ui));assert(money>1000,'bootstrap earns money');assert(saving?optionalRuns===0:optionalRuns>0,'cash saving defers spending only when enabled');assert(reports.some(r=>r.time<=1005000&&r.money>1000),'earn cash promptly before full prep');assert.equal(spawned,promote);
  console.log('PASS: 32 GB bootstrap',promote?'automatic handoff after RAM upgrade':'continued earnings', 'money',Math.round(money),'peak HOME RAM',peak.toFixed(2));
 }
-await simulateBoot(false);await simulateBoot(true);
+await simulateBoot(false);await simulateBoot(true);await simulateBoot(false,true);
 
 
 console.log('PASS: placement, spacing, auto scaling, source rates, ROI, continuous multi-target scheduling, recovery, rollback');
@@ -174,7 +180,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.4'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.5'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};

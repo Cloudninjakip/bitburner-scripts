@@ -1,9 +1,9 @@
-# NEXUS 3.0.4 — scalable continuous HWGW
+# NEXUS 3.0.5 — scalable continuous HWGW
 ## Update or clean installation
 On HOME, stop old workers from the dashboard (if needed to free installer RAM), then paste:
 ```
-wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-4.js nexus-3-0-4-update.js;
-run nexus-3-0-4-update.js;
+wget https://raw.githubusercontent.com/Cloudninjakip/bitburner-scripts/main/nexus/update-3-0-5.js nexus-3-0-5-update.js;
+run nexus-3-0-5-update.js;
 ```
 Wait for the installer to finish, then:
 ```
@@ -50,3 +50,9 @@ Migrated completion messaging to the supported `ns.port.getHandle`, `NetscriptPo
 
 ## 3.0.4 Lite UI log fix
 The Lite UI disables automatic Netscript logging before rendering, preventing recurring sleep/read/write messages from pushing the controls out of the floating window. Existing 3.0.3 users can download and run `nexus/lite-ui-fix.js` to replace only the Lite UI; existing hacking workers and settings are untouched. The bootstrap automatically reopens the panel when RAM permits.
+
+## 3.0.5 cash-first bootstrap
+- Ranks actual expected cash using current server money, chance, percentage and action time; opportunistically hacks before full preparation. Replenishes toward 60%, or 90% when a single grow can reach it, rather than waiting for 85% to start, weakens only when security is materially reducing profitability, and limits concurrent speculative preparation on small fleets.
+- New **Prioritize saving for HOME RAM** bootstrap-only toggle defaults on. While enabled, defer Hacknet, purchased servers, stock automation and paid program/TOR purchases until full engine handoff. Existing enabled module flags, reserve and budgets remain intact. Program creation, contracts and enabled Singularity HOME upgrades may still run if they fit. Turn savings off if those other income sources are more useful in your BitNode. HOME upgrades without Singularity remain manual.
+- Lite dashboard reports net cash change per second (over up to 60 seconds), currently hacking/preparing/XP thread counts and latest action decisions. Net cash is not gross script income.
+- Tests cover immediate collection from a low-money server, necessary grow/weaken, early cash collection at 32 GB, preserved module toggles, and cash-saving behavior. Actual income depends on BitNode multipliers, hacking skill, unlocked servers and timing; this is not a guaranteed increase in late-game throughput.
