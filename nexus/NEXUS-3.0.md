@@ -70,3 +70,8 @@ The Lite UI disables automatic Netscript logging before rendering, preventing re
 - Fixed the missing `runtimeSettings` import in `nexus-programs.js` introduced in 3.0.6, which caused a ReferenceError when the program creation worker ran.
 - Regression tests now execute the actual program worker main in mocked BitNode 4 (start creation, existing work, paused, and unavailable Singularity), verify every runtimeSettings consumer imports it, and link every embedded module.
 - Automatic updates detect 3.0.7. For an immediate update, run `run nexus-update-check.js now;`. If necessary, install the complete `update-3-0-7.js` release with the restart argument; existing settings and unrelated scripts remain intact.
+
+## 3.0.8 manual update dashboard button
+- Both the full and Lite dashboard have a **Check for updates now** button and visible updater status. It immediately requests the existing version checker, even if automatic updates are disabled or hacking is paused, without changing settings.
+- If HOME RAM is temporarily occupied, the active controller queues the request, reserves RAM as workers finish, then starts a single update checker. A standalone dashboard can launch it directly if RAM permits. Update progress and download/validation errors are displayed; a newer version restarts the engine and restores the saved dashboard. Clicking repeatedly does not start duplicate checks.
+- Tests cover both UI handlers, the queued request with insufficient RAM, successful launch, duplicate requests, and standalone launch.

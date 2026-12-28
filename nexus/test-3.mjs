@@ -180,7 +180,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.7'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.0.8'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -200,7 +200,7 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
 
 }
 
-// 3.0.7 economy, staged engine, update validation, restart.
+// 3.0.8 economy, staged engine, update validation, restart.
 {
  const {economy,bootPolicy,homeProgress,newerVersion,updateDue}=await import(pathToFileURL(join(tmp,'nexus-economy.js')));
  const {stagedStartupPlan}=await import(pathToFileURL(join(tmp,'nexus-start-plan.js')));
@@ -218,15 +218,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.0'));assert(!newerVersion('3.0.7'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.0'));assert(!newerVersion('3.0.8'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.0.7',true,false],['3.0.8',false,false],['3.0.8',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.0.8',true,false],['3.0.9',false,false],['3.0.9',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.0.8 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.0.9 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.0.7'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.0.8'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -235,7 +235,7 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  console.log('PASS: BN4/BN8/BN12 policy, HOME reserve and ETA, staged full engine, safe update validation, restart preserving pause/settings');
 }
 
-// 3.0.7 regression: loading a module is insufficient; actually execute its main.
+// 3.0.8 regression: loading a module is insufficient; actually execute its main.
 {
  const {main:program}=await import(pathToFileURL(join(tmp,'nexus-programs.js')));
  for(const [node,paused,initial,expected] of [[4,false,null,'Creating BruteSSH.exe'],[4,false,{type:'FACTION'},'Waiting: player busy with FACTION'],[4,true,null,'Disabled'],[1,false,null,'Locked: BitNode 4 or Source-File 4 required']]){
@@ -258,5 +258,38 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
   await import(pathToFileURL(join(tmp,name)));
  }
  console.log('PASS: actual program main in BN4 (creation/busy/paused/locked), runtimeSettings imports and all module links');
+}
+
+// 3.0.8 manual update request: no toggle changes, queue while RAM is full,
+// launch once, even if automatic updates are disabled or the engine is paused.
+{
+ const {requestUpdate,serviceUpdateRequest,manualUpdateRam,UPDATE_SCRIPT,UPDATE_REQUEST,UPDATE_STATUS}=await import(pathToFileURL(join(tmp,'nexus-update-control.js')));
+ let procs=[{filename:'nexus-boot.js',pid:1}],used=31,launches=0;
+ const data=new Map([['nexus-settings.txt','{"autoUpdate":false,"paused":true}']]);
+ const ns={read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),ps:()=>procs,getScriptRam:()=>3,getServerMaxRam:()=>32,getServerUsedRam:()=>used,run:()=>{throw Error('UI must not launch with controller active');}};
+ const launch=()=>{launches++;procs.push({filename:UPDATE_SCRIPT,pid:5});return 5;};
+ await requestUpdate(ns);await requestUpdate(ns);assert.equal(data.get(UPDATE_REQUEST),'now');assert.equal(manualUpdateRam(ns),3);
+ assert.equal(await serviceUpdateRequest(ns,launch),3);assert.equal(launches,0);assert.match(data.get(UPDATE_STATUS),/3.00 GB needed, 1.00 GB free/);
+ used=28;assert.equal(await serviceUpdateRequest(ns,launch),0);assert.equal(launches,1);assert.equal(data.get(UPDATE_REQUEST),'');
+ assert.equal(await requestUpdate(ns),'Update check already running');await serviceUpdateRequest(ns,launch);assert.equal(launches,1);
+ assert.equal(data.get('nexus-settings.txt'),'{"autoUpdate":false,"paused":true}');
+ procs=[];ns.run=(f,n,arg)=>{assert.equal(f,UPDATE_SCRIPT);assert.equal(arg,'now');launches++;return 6;};
+ assert.equal(await requestUpdate(ns),'Manual update check started');assert.equal(launches,2);assert.equal(data.get(UPDATE_REQUEST),'');
+ for(const f of ['dashboard.js','nexus-lite-ui.js']){assert(files[f].includes('Check for updates now'));assert(files[f].includes('await requestUpdate(ns)'));}
+ console.log('PASS: both UI buttons wired, manual update reserves RAM, deduplicates and bypasses automatic toggle/pause, standalone launch');
+}
+
+{
+ const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
+ const previousReact=globalThis.React;
+ globalThis.React={createElement:(type,props,...children)=>typeof type==='function'?type():({type,props,children}),useState:value=>[value,()=>{}],useEffect(){}};
+ const data=new Map([['nexus-settings.txt','{"autoUpdate":false,"paused":true}']]);
+ let clicked=false;
+ function visit(node){if(!node||typeof node!=='object')return;if(node.type==='button'&&node.children[0]==='Check for updates now'){node.props.onClick();clicked=true;}for(const c of node.children||[])visit(c);}
+ try{
+  await lite({args:['tail'],disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),printRaw:visit,ui:{openTail(){}},ps:()=>[{filename:'nexus-boot.js',pid:2}],sleep:async()=>{throw Error('END');}});
+ }catch(e){assert.equal(e.message,'END');}finally{globalThis.React=previousReact;}
+ assert(clicked);assert.equal(data.get('nexus-update-request.txt'),'now');assert.equal(data.get('nexus-settings.txt'),'{"autoUpdate":false,"paused":true}');
+ console.log('PASS: actual Lite dashboard render, click and event queue produce a manual update request');
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}
