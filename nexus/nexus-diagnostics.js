@@ -1,7 +1,7 @@
 /** NEXUS diagnostics: read-only gameplay telemetry; writes a versioned, dated report and nexus-diagnostics.txt (latest).
  * Usage: run nexus-diagnostics.js [sampleSeconds]; default 30, 0 for snapshot; long samples supported.
  */
-const OUTPUT='nexus-diagnostics.txt';
+const OUTPUT='nexus-diagnostics.txt',ACTIVE='nexus-diagnostics-active.txt';
 function localTimestamp(ms){
  const d=new Date(ms),pad=(n,w=2)=>String(n).padStart(w,'0');
  const day=pad(d.getFullYear(),4)+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -102,7 +102,7 @@ function samplePoint(ns){
   cash:ns.getServerMoneyAvailable('home'),skills:player.skills,homeRam:{max:ns.getServerMaxRam('home')},
   moneySourcesSinceInstall:safe(()=>ns.getMoneySources().sinceInstall,{})||{}};
 }
-async function observe(ns,first,requested){
+async function observe(ns,first,requested,checkpoint){
  let remaining=requested*1000,prev=first,acceptedMs=0,excludedMs=0,gaps=0,invalid=0,cash=0,level=0,ram=0;
  const sums={},coverage={};
  while(remaining>0){
@@ -126,6 +126,7 @@ async function observe(ns,first,requested){
    }
   }
   prev=next;
+  await checkpoint(remaining/1000,acceptedMs/1000);
  }
  const seconds=acceptedMs/1000,sourceRates={};
  for(const [key,value] of Object.entries(sums))if(coverage[key]===acceptedMs&&acceptedMs>0)sourceRates[key]=round(value/seconds);
@@ -133,14 +134,55 @@ async function observe(ns,first,requested){
   note:'Observed intervals are timely script wakeups, not proof of active gameplay. Delayed intervals are excluded from observed rates; wall-clock sample includes all intervals.',
   observed:seconds>0?{available:true,seconds:round(seconds),netCashChange:round(cash),netCashPerSecond:round(cash/seconds),hackingLevelChange:level,homeRamChange:ram,sourceRatesPerSecond:sourceRates}:{available:false,reason:'No valid intervals'}};
 }
+function diagnosticProcesses(ns){
+ return ns.ps('home').filter(p=>p.pid!==ns.pid&&p.filename==='nexus-diagnostics.js'&&
+  !p.args?.some(a=>a==='latest'||a==='help'||a==='--help')&&Number.isFinite(Number(p.args?.[0]??30))&&Number(p.args?.[0]??30)>=0);
+}
+function activeRegistry(ns){
+ const old=read(ns,ACTIVE);return old&&typeof old==='object'&&!Array.isArray(old)?old:{};
+}
+async function saveActive(ns,data){
+ const old=activeRegistry(ns),live=new Set(diagnosticProcesses(ns).map(p=>String(p.pid)));
+ const next=Object.fromEntries(Object.entries(old).filter(([pid])=>live.has(pid)));
+ if(data)next[String(ns.pid)]=data;
+ await ns.write(ACTIVE,JSON.stringify(next),'w');
+}
+function duration(seconds){
+ const n=Math.max(0,Math.floor(seconds)),h=Math.floor(n/3600),m=Math.floor(n%3600/60),s=n%60;
+ return (h?h+'h ':'')+(m||h?m+'m ':'')+s+'s';
+}
+function printActive(ns){
+ const running=diagnosticProcesses(ns),registry=activeRegistry(ns),now=Date.now();
+ if(!running.length){ns.tprint('Diagnostics currently running: No');return;}
+ ns.tprint('Diagnostics currently running: Yes ('+running.length+' sample'+(running.length===1?'':'s')+')');
+ for(const p of running){
+  const meta=registry[String(p.pid)],requested=Number(p.args?.[0]??30),kind=p.args?.[1]==='auto'?'automatic':'manual';
+  ns.tprint('PID '+p.pid+' | '+kind+' | '+(requested>0?duration(requested)+' sample':'instant snapshot'));
+  if(meta&&meta.argsKey===JSON.stringify(p.args||[])&&Number.isFinite(meta.startMs)&&meta.startMs<=now){
+   ns.tprint('Started: '+localTimestamp(meta.startMs).local+' | NEXUS '+(meta.version||'version unknown'));
+   ns.tprint('Elapsed wall time: '+duration((now-meta.startMs)/1000));
+   if(requested>0){
+    const remaining=Math.max(0,Number(meta.remainingSeconds)||0),progress=Math.min(100,Math.max(0,(requested-remaining)/requested*100));
+    ns.tprint('Progress: '+progress.toFixed(1)+'% | '+duration(remaining)+' sampling remaining (last checkpoint '+localTimestamp(meta.updatedMs).local+')');
+    if(remaining>0&&now+remaining*1000<=8640000000000000)ns.tprint('Estimated completion: '+localTimestamp(now+remaining*1000).local+' (if sampling is uninterrupted; approximate)');
+   }
+  }else{
+   // A pre-update running script has no recorded start timestamp.
+   const info=safe(()=>ns.getRunningScript(p.pid)),runtime=Number(info?.onlineRunningTime);
+   if(Number.isFinite(runtime)&&runtime>=0)ns.tprint('Started: approximately '+localTimestamp(now-runtime*1000).local+' (estimated from game runtime; exact start not recorded)');
+   else ns.tprint('Started: unknown (this sample did not record a start timestamp)');
+  }
+ }
+}
 /** @param {NS} ns */
 export async function main(ns){
  if(ns.getHostname()!=='home'){ns.tprint('Run nexus-diagnostics.js on HOME.');return;}
- if(ns.args.includes('--help')||ns.args.includes('help')){ns.tprint('Usage: run nexus-diagnostics.js [sampleSeconds|latest]; default 30, 0 for immediate snapshot, positive seconds for timed samples (including hours), latest to show the last report time and NEXUS version. Output: timestamped report and '+OUTPUT);return;}
+ if(ns.args.includes('--help')||ns.args.includes('help')){ns.tprint('Usage: run nexus-diagnostics.js [sampleSeconds|latest]; default 30, 0 for immediate snapshot, positive seconds for timed samples (including hours), latest to show running diagnostics and last report time and NEXUS version. Output: timestamped report and '+OUTPUT);return;}
  if(ns.args[0]==='latest'){
   const r=read(ns,OUTPUT);
   const current=installedVersion(ns,statusSummary(ns));
-  if(!r||typeof r!=='object'){ns.tprint('Current NEXUS version: '+(current||'Unknown'));ns.tprint('No diagnostics report yet. Run nexus-diagnostics.js;');return;}
+  printActive(ns);
+  if(!r||typeof r!=='object'){ns.tprint('Current NEXUS version: '+(current||'Unknown'));ns.tprint('No completed diagnostics report yet.');return;}
   const time=r.timestamps?.completedLocal||(Number.isFinite(r.current?.timeMs)?localTimestamp(r.current.timeMs).local:r.current?.time||'Unknown');
   const recorded=validVersion(r.nexusVersion)||validVersion(r.current?.nexusVersion)||validVersion(r.current?.controller?.version)||validVersion(r.start?.controllerVersion);
   ns.tprint('Last diagnostics run completed: '+time+' | NEXUS '+(recorded||'version unknown'));
@@ -153,9 +195,11 @@ export async function main(ns){
  if(!Number.isFinite(requested)||requested<0||requested>Number.MAX_SAFE_INTEGER/1000){ns.tprint('Sample time must be a nonnegative number of seconds within the supported numeric range.');return;}
  ns.disableLog('ALL');
  const first=snapshot(ns);let sampling=null;
+ const checkpoint=async(remainingSeconds,observedSeconds)=>saveActive(ns,{startMs:first.timeMs,version:first.nexusVersion,argsKey:JSON.stringify(ns.args),requestedSeconds:requested,remainingSeconds,observedSeconds,updatedMs:Date.now()});
+ await checkpoint(requested,0);
  if(requested>0){
   ns.tprint('Collecting NEXUS diagnostics for '+requested+' seconds. Leave NEXUS running.');
-  sampling=await observe(ns,first,requested);
+  sampling=await observe(ns,first,requested,checkpoint);
  }
  const last=requested>0?snapshot(ns):first;
  const config=read(ns,'nexus-settings.txt');
@@ -166,7 +210,7 @@ export async function main(ns){
   current:last,settings:config,homeUpgrade:last.controller.homeProgress??last.controller.bootstrapInfo?.homeProgress??null,
   moduleStatus:Object.fromEntries(FILES.map(f=>[f,read(ns,f)]))};
  const content=JSON.stringify(report,null,2);
- await ns.write(file,content,'w');await ns.write(OUTPUT,content,'w');
+ await ns.write(file,content,'w');await ns.write(OUTPUT,content,'w');await saveActive(ns,null);
  ns.tprint('NEXUS '+(version||'version unknown')+' diagnostics completed: '+completed.local);
  if(sampling)ns.tprint('Observed '+sampling.observedSeconds+' seconds; excluded '+sampling.excludedIntervalSeconds+' seconds across '+(sampling.delayedIntervals+sampling.invalidIntervals)+' delayed/invalid interval(s).');
  ns.tprint('Archived report: '+file+'; latest: '+OUTPUT);

@@ -137,3 +137,8 @@ The Lite UI disables automatic Netscript logging before rendering, preventing re
 - Full and Lite dashboards expose **Automatically run diagnostics after 10-minute warm-up** and the schedule/status. Disable the setting to prevent the next automatic launch; a sample already started finishes normally. Stop NEXUS cancels its own automatic sample, not manual samples.
 - Package the current suspend-aware diagnostic collector with the installer; reports keep timestamp/version filenames and the usual latest file. Automatic reports have a session ID for completion detection. Updating NEXUS or installing augmentations interrupts a running sample and the next startup schedules a new one. Existing completed diagnostic reports and user settings remain intact.
 - Tests cover ten-minute timing, bootstrap handoff, low-RAM reservation, duplicate prevention, completion, paused and delayed time, manual samples, and all prior regressions.
+
+### Diagnostics status patch (3.1.8)
+- `run nexus-diagnostics.js latest;` now lists active automatic and manual samples, their recorded start timestamp and NEXUS version, elapsed wall time, checkpoint progress, and approximate completion time. It still shows the most recent completed report, even if another sample is running.
+- The collector maintains a compact active-sample registry refreshed every 30 seconds. Process checks prevent stale records from appearing as running samples. A pre-patch running sample has no exact start timestamp, so the command estimates from game-reported runtime if available.
+- This is a standalone diagnostic update, also bundled in the 3.1.8 installer; no controller restart or version bump is required. Regression tests cover active, completed, legacy and interrupted samples.

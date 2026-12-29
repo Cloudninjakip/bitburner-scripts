@@ -532,4 +532,33 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  }finally{Date.now=original;}
  console.log('PASS: automatic diagnostics warm-up, bootstrap handoff, RAM reservation, duplicate prevention, completion, pause and manual sample protection');
 }
+
+// Running diagnostic metadata and latest query, including pre-update samples.
+{
+ const {main:diagnose}=await import(pathToFileURL(join(tmp,'nexus-diagnostics.js')));
+ const original=Date.now;let now=1798579919000,step=0;
+ const data=new Map([['nexus-economy.js',"export const VERSION='3.1.8';"]]),output=[];
+ const jobs=[{filename:'nexus-diagnostics.js',pid:1,args:[60,'auto','test'],threads:1},{filename:'nexus-diagnostics.js',pid:2,args:['latest'],threads:1}];
+ Date.now=()=>now;
+ const base={getHostname:()=> 'home',tprint:s=>output.push(s),print(){},disableLog(){},getResetInfo:()=>({currentNode:4,ownedSF:new Map(),lastNodeReset:1,lastAugReset:2}),getPlayer:()=>({skills:{hacking:304},mults:{}}),scan:()=>[],getScriptName:()=> 'nexus-diagnostics.js',getScriptRam:()=>5.25,hasRootAccess:()=>true,getServerMaxRam:()=>256,getServerUsedRam:()=>10,getServerMaxMoney:()=>0,getServerRequiredHackingLevel:()=>1,ps:()=>jobs.slice(),getMoneySources:()=>({sinceInstall:{hacking:now/100}}),getServerMoneyAvailable:()=>now/100,hasTorRouter:()=>true,read:f=>data.get(f)||'',fileExists:f=>data.has(f),write:async(f,v)=>data.set(f,v),getRunningScript:()=>({onlineRunningTime:120})};
+ const latest=()=>diagnose({...base,pid:2,args:['latest']});
+ try{
+  await latest();assert(output.some(s=>s.includes('approximately')),'legacy running sample estimated');output.length=0;
+  await diagnose({...base,pid:1,args:jobs[0].args,sleep:async ms=>{
+   await latest();
+   assert(output.some(s=>s.includes('currently running: Yes (1 sample)')));
+   assert(output.some(s=>s.startsWith('Started: ')&&s.includes('NEXUS 3.1.8')));
+   assert(output.some(s=>s.includes('Progress: '+(step?'50.0':'0.0')+'%')));
+   assert(output.some(s=>s.includes('No completed diagnostics report yet')));
+   output.length=0;now+=ms;step++;
+  }});
+  assert.equal(step,2);assert.equal(JSON.parse(data.get('nexus-diagnostics.txt')).autoSession,'test');
+  jobs.shift();output.length=0;await latest();
+  assert(output.some(s=>s.includes('currently running: No')));
+  assert(output.some(s=>s.includes('Last diagnostics run completed:')));
+  data.set('nexus-diagnostics-active.txt',JSON.stringify({'999':{startMs:now-60000}}));
+  output.length=0;await latest();assert(output.some(s=>s.includes('currently running: No')),'stale killed process ignored');
+ }finally{Date.now=original;}
+ console.log('PASS: latest detects running sample, exact metadata, progress, legacy start estimate, completed history and stale state');
+}
 }finally{rmSync(tmp,{recursive:true,force:true});}
