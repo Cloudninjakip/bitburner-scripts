@@ -111,3 +111,9 @@ The Lite UI disables automatic Netscript logging before rendering, preventing re
 - Opt-in early cloud investment uses sustained productive utilization (85% average over at least two minutes) instead of requiring a high instantaneous snapshot, while retaining all affordability, cash reserve, configured payback, cooldown and HOME time-to-goal checks. The user's existing 30-minute limit is not overridden.
 - HOME ETA uses the longer measured net cash rate when available, reducing short-term volatility. The estimates and ranking are heuristic, not a guarantee of live-game speed.
 - Added tests for low-return growth avoidance, relative RAM-time ranking, the actual supervised cash bridge, and sustained cloud demand despite a temporarily idle snapshot; retained the existing regressions.
+
+## 3.1.5 sustainable cash-first recovery
+- The 30-minute December 29 BN4 sample earned $40.93M, including $25M in coding contracts. Average hacking income was $8,846.89/s despite 97.3% productive utilization. The report showed repeated hacks on nearly empty servers while two slow weakens blocked quick replenishment.
+- Suppress negligible hacks against depleted banks (under 1% full and low estimated cash per GB-second); don't force a low-value harvest over a better recovery action. Estimate security-recovery value from realistically reachable cash on fast-growing targets, not just the currently depleted bank.
+- Replace the two-target preparation ceiling in the supervised efficiency scheduler with a RAM budget: 50% total, at most 25% per new target. Fast grows can now run even when slow weakens occupy other targets. Keep original 32 GB bootstrap and the previous scheduler when cash efficiency is disabled.
+- Tests reproduce the depleted n00dles state and concurrent slow preparation from the report, and verify the preparation budget and existing integrations. Actual income remains to be measured; heuristic thresholds are not a guarantee of improved returns.

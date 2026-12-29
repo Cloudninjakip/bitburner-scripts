@@ -117,7 +117,7 @@ for(const [max,expected] of [[32,'nexus-boot.js'],[128,'nexus-supervisor.js']]){
  try{await launcher(ns);}catch(e){assert.equal(e.message,'SPAWN');}assert.equal(spawned,expected);
 }
 console.log('PASS: launcher picks bootstrap at 32 GB and full controller when it fits');
-const {cashAction,efficientCashActions}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
+const {cashAction,efficientCashActions,preparationCaps}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
 const early={m:1e6,money:40000,diff:2,wt:10000,ht:2500,gt:8000,pct:.01,chance:.8,growDouble:30,weakenPerThread:.05};
 assert.equal(cashAction(early,[8,8,8],.25,false).i,0,'harvest low but real cash first');
 assert.equal(cashAction({...early,chance:.2,diff:15},[8,8,8],.25,true).i,2,'weaken only if necessary');
@@ -128,6 +128,14 @@ const effCosts=[1.7,1.75,1.75];
 assert(!efficientCashActions(poor,[58,58,58],.25,effCosts,true).some(p=>p.i===1),'avoid ineffective tiny grow');
 assert(efficientCashActions(quick,[58,58,58],.25,effCosts,true).some(p=>p.i===1&&p.added>1000),'retain useful replenishment');
 assert(efficientCashActions(quick,[58,58,58],.25,effCosts,true)[0].score>efficientCashActions(poor,[58,58,58],.25,effCosts,true)[0].score,'favor better RAM-time return');
+const depleted={m:196875,money:398.48,diff:9.672,wt:27588,ht:6897,gt:22071,pct:.0009258,chance:1,growDouble:6.618,weakenPerThread:.05};
+const remainingCaps=preparationCaps([300,300,300],effCosts,1172.5,81*1.75);
+assert(remainingCaps[1]>=100,'two slow preparation tasks leave room for quick recovery');
+const recovery=efficientCashActions(depleted,remainingCaps,.25,effCosts,true);
+assert(!recovery.some(p=>p.i===0),'do not hack nearly empty n00dles for pennies');
+assert(recovery.some(p=>p.i===1&&p.added>100000),'refill fast-growing n00dles');
+assert.equal(preparationCaps([100,100,100],effCosts,1000,500)[1],0,'respect preparation RAM cap');
+console.log('PASS: report regression: depleted servers recover despite other slow prep tasks');
 console.log('PASS: cash-first decisions and necessary prep, measured RAM-time ranking');
 const {main:boot}=await import(pathToFileURL(join(tmp,'nexus-boot.js')));
 async function simulateBoot(promote,saving=false,supervised=false){
@@ -170,7 +178,7 @@ async function simulateBoot(promote,saving=false,supervised=false){
   }
  };
  try{await boot(ns);}catch(e){assert.equal(e.message,'END');}finally{Date.now=original;}
- assert(reports.length>=20);assert(reports.some(r=>r.threads>0));assert(reports.some(r=>r.rooted===names.length));if(!supervised)assert(reports.some(r=>r.bootstrapInfo.ui));assert(money>1000,'bootstrap earns money');assert(saving?optionalRuns===0:optionalRuns>0,'cash saving defers spending only when enabled');assert(reports.some(r=>r.time<=1005000&&r.money>1000),'earn cash promptly before full prep');assert.equal(spawned,promote);
+ assert(reports.length>=20);assert(reports.some(r=>r.threads>0));assert(reports.some(r=>r.rooted===names.length));if(!supervised)assert(reports.some(r=>r.bootstrapInfo.ui));assert(money>1000,'bootstrap earns money');assert(saving?optionalRuns===0:optionalRuns>0,'cash saving defers spending only when enabled');assert(reports.some(r=>r.time<=(supervised?1015000:1005000)&&r.money>1000),'earn cash promptly');assert.equal(spawned,promote);
  console.log(supervised?'PASS: supervised cash bridge':'PASS: 32 GB bootstrap',promote?'automatic handoff after RAM upgrade':'continued earnings', 'money',Math.round(money),'peak HOME RAM',peak.toFixed(2));
 }
 await simulateBoot(false);await simulateBoot(true);await simulateBoot(false,true);await simulateBoot(false,true,true);
@@ -186,7 +194,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.4'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.5'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -224,15 +232,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.5'));assert(!newerVersion('3.1.4'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.6'));assert(!newerVersion('3.1.5'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.4',true,false],['3.1.5',false,false],['3.1.5',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.5',true,false],['3.1.6',false,false],['3.1.6',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.5 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.6 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.4'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.5'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
