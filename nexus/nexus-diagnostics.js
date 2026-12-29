@@ -160,7 +160,7 @@ export async function main(ns){
  const last=requested>0?snapshot(ns):first;
  const config=read(ns,'nexus-settings.txt');
  const version=last.nexusVersion,file=archiveName(ns,last.timeMs,version),started=localTimestamp(first.timeMs),completed=localTimestamp(last.timeMs);
- const report={formatVersion:4,nexusVersion:version,nexusVersionAtStart:first.nexusVersion,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
+ const report={formatVersion:4,autoSession:ns.args[1]==='auto'?String(ns.args[2]||''):null,nexusVersion:version,nexusVersionAtStart:first.nexusVersion,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
   sampled:requested>0?diff(first,last):{available:false,reason:'Snapshot only'},sampling,
   start:requested>0?{time:first.time,cash:first.cash,skills:first.skills,homeRam:first.homeRam,controllerPhase:first.controller.phase,controllerVersion:first.controller.version}:null,
   current:last,settings:config,homeUpgrade:last.controller.homeProgress??last.controller.bootstrapInfo?.homeProgress??null,

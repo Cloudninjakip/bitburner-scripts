@@ -215,7 +215,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.7'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.8'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -253,15 +253,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.8'));assert(!newerVersion('3.1.7'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.9'));assert(!newerVersion('3.1.8'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.7',true,false],['3.1.8',false,false],['3.1.8',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.8',true,false],['3.1.9',false,false],['3.1.9',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.8 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.9 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.7'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.8'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -487,5 +487,49 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  await cloud(ns);assert.equal(bought,1,'two minute observation period prevents rapid spending');
  }finally{Date.now=oldNow;}
  console.log('PASS: observed BN4 cloud opportunity, explicit opt-in, full measured window, affordability and ROI limits, HOME wait comparison, purchase cooldown');
+}
+
+// Automatic diagnostics timing and ownership, including low-RAM handoff.
+{
+ const {createAutoDiagnostics,AUTO_DIAG_STATUS,AUTO_DIAG_RESERVE}=await import(pathToFileURL(join(tmp,'nexus-auto-diagnostics.js')));
+ const original=Date.now;let now=1000000;Date.now=()=>now;
+ const files=new Map(),jobs=[],calls=[];let used=30;
+ const ns={pid:1,read:f=>files.get(f)||'',write:async(f,v)=>files.set(f,v),ps:()=>jobs.slice(),
+ getScriptRam:f=>f==='nexus-diagnostics.js'?5.25:1.75,getServerMaxRam:()=>32,getServerUsedRam:()=>used,
+ kill:pid=>{const i=jobs.findIndex(p=>p.pid===pid);if(i>=0)jobs.splice(i,1);}};
+ const c={enabled:true,paused:false,autoDiagnostics:true,reserve:1};
+ const launch=(f,...args)=>{calls.push({f,args});jobs.push({filename:f,pid:2,args,threads:1});return 2;};
+ const workers=['nexus-boot-w.js'];
+ try{
+  let owner=await createAutoDiagnostics(ns);await owner.tick(c,true,launch,workers);
+  for(let i=0;i<100;i++){now+=3000;await owner.tick(c,true,launch,workers);}
+  assert.equal(calls.length,0);await owner.save();
+  // Transition from bootstrap to supervisor without starting another warm-up.
+  ns.pid=3;owner=await createAutoDiagnostics(ns,true);
+  await owner.tick(c,true,launch,workers);
+  for(let i=0;i<99;i++){now+=3000;await owner.tick(c,true,launch,workers);}
+  assert.equal(calls.length,0);
+  jobs.push({filename:workers[0],pid:4,threads:10,args:[]});
+  now+=3000;await owner.tick(c,true,launch,workers);
+  assert.equal(Number(files.get(AUTO_DIAG_RESERVE)),5.25);assert.equal(calls.length,0);
+  used=20;now+=3000;await owner.tick(c,true,launch,workers);
+  assert.equal(calls.length,1);assert.equal(calls[0].args[0],1800);assert.equal(calls[0].args[1],'auto');assert.equal(Number(files.get(AUTO_DIAG_RESERVE)),0);
+  now+=3000;await owner.tick(c,true,launch,workers);assert.equal(calls.length,1);
+  const id=calls[0].args[2];ns.kill(2);files.set('nexus-diagnostics.txt',JSON.stringify({autoSession:id}));
+  await owner.tick(c,true,launch,workers);assert.equal(JSON.parse(files.get(AUTO_DIAG_STATUS)).phase,'complete');
+  now+=3000000;await owner.tick(c,true,launch,workers);assert.equal(calls.length,1);
+  // Disabled and suspended time do not count as warm-up.
+  owner=await createAutoDiagnostics(ns);await owner.tick({...c,autoDiagnostics:false},true,launch,workers);
+  now+=600000;await owner.tick(c,true,launch,workers);
+  now+=600000;await owner.tick(c,true,launch,workers);assert.equal(calls.length,1);
+  for(let i=0;i<200;i++){now+=3000;await owner.tick({...c,paused:true},true,launch,workers);}
+  assert.equal(calls.length,1);
+  // A manual 30-min sample already running satisfies the automatic request.
+  await owner.tick(c,true,launch,workers);
+  jobs.push({filename:'nexus-diagnostics.js',pid:7,args:[1800],threads:1});
+  for(let i=0;i<200;i++){now+=3000;await owner.tick(c,true,launch,workers);}
+  assert.equal(calls.length,1);assert.equal(JSON.parse(files.get(AUTO_DIAG_STATUS)).phase,'manual');
+ }finally{Date.now=original;}
+ console.log('PASS: automatic diagnostics warm-up, bootstrap handoff, RAM reservation, duplicate prevention, completion, pause and manual sample protection');
 }
 }finally{rmSync(tmp,{recursive:true,force:true});}
