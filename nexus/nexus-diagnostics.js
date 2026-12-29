@@ -1,4 +1,4 @@
-/** NEXUS diagnostics: read-only gameplay telemetry; writes a dated report and nexus-diagnostics.txt (latest).
+/** NEXUS diagnostics: read-only gameplay telemetry; writes a versioned, dated report and nexus-diagnostics.txt (latest).
  * Usage: run nexus-diagnostics.js [sampleSeconds]; default 30, 0 for snapshot.
  */
 const OUTPUT='nexus-diagnostics.txt';
@@ -9,8 +9,13 @@ function localTimestamp(ms){
  const offset=-d.getTimezoneOffset(),zone='UTC'+(offset>=0?'+':'-')+pad(Math.floor(Math.abs(offset)/60))+':'+pad(Math.abs(offset)%60);
  return {local:day+' '+clock+' '+zone,utc:d.toISOString(),fileStamp:day+'_'+clock.replaceAll(':','-')+'-'+pad(d.getMilliseconds(),3)};
 }
-function archiveName(ns,ms){
- const stem='nexus-diagnostics-'+localTimestamp(ms).fileStamp;
+function validVersion(value){return typeof value==='string'&&/^\d+\.\d+\.\d+$/.test(value)?value:null;}
+function installedVersion(ns,controller){
+ const match=ns.read('nexus-economy.js').match(/\bVERSION\s*=\s*['"](\d+\.\d+\.\d+)['"]/);
+ return validVersion(match?.[1])||validVersion(controller?.version)||null;
+}
+function archiveName(ns,ms,version){
+ const stem='nexus-diagnostics-v'+(validVersion(version)||'unknown')+'-'+localTimestamp(ms).fileStamp;
  let name=stem+'.txt',i=1;
  while(ns.fileExists(name,'home'))name=stem+'-'+(i++)+'.txt';
  return name;
@@ -69,7 +74,7 @@ function snapshot(ns){
  const sources=safe(()=>ns.getMoneySources().sinceInstall,{})||{};
  const timeMs=Date.now();
  return {
-  time:new Date(timeMs).toISOString(),timeMs,bitNode:reset.currentNode,
+  time:new Date(timeMs).toISOString(),timeMs,nexusVersion:installedVersion(ns,s),bitNode:reset.currentNode,
   sourceFiles:owned instanceof Map?Object.fromEntries(owned):null,nodeResetAt:reset.lastNodeReset,augmentationResetAt:reset.lastAugReset,
   cash:ns.getServerMoneyAvailable('home'),skills:player.skills,tor:ns.hasTorRouter(),
   hackingMultipliers:Object.fromEntries(Object.entries(player.mults||{}).filter(([k])=>k.startsWith('hacking')||k.startsWith('crime')||k.startsWith('hacknet'))),
@@ -93,12 +98,15 @@ function diff(a,b){
 /** @param {NS} ns */
 export async function main(ns){
  if(ns.getHostname()!=='home'){ns.tprint('Run nexus-diagnostics.js on HOME.');return;}
- if(ns.args.includes('--help')||ns.args.includes('help')){ns.tprint('Usage: run nexus-diagnostics.js [sampleSeconds|latest]; default 30, 0 for immediate snapshot, latest to show the last report time. Output: timestamped report and '+OUTPUT);return;}
+ if(ns.args.includes('--help')||ns.args.includes('help')){ns.tprint('Usage: run nexus-diagnostics.js [sampleSeconds|latest]; default 30, 0 for immediate snapshot, latest to show the last report time and NEXUS version. Output: timestamped report and '+OUTPUT);return;}
  if(ns.args[0]==='latest'){
   const r=read(ns,OUTPUT);
-  if(!r||typeof r!=='object'){ns.tprint('No diagnostics report yet. Run nexus-diagnostics.js;');return;}
+  const current=installedVersion(ns,statusSummary(ns));
+  if(!r||typeof r!=='object'){ns.tprint('Current NEXUS version: '+(current||'Unknown'));ns.tprint('No diagnostics report yet. Run nexus-diagnostics.js;');return;}
   const time=r.timestamps?.completedLocal||(Number.isFinite(r.current?.timeMs)?localTimestamp(r.current.timeMs).local:r.current?.time||'Unknown');
-  ns.tprint('Last diagnostics run completed: '+time);
+  const recorded=validVersion(r.nexusVersion)||validVersion(r.current?.nexusVersion)||validVersion(r.current?.controller?.version)||validVersion(r.start?.controllerVersion);
+  ns.tprint('Last diagnostics run completed: '+time+' | NEXUS '+(recorded||'version unknown'));
+  ns.tprint('Current NEXUS version: '+(current||'Unknown')+(current&&recorded&&current!==recorded?' (report was recorded on '+recorded+')':''));
   if(r.reportFile&&ns.fileExists(r.reportFile,'home'))ns.tprint('Archived report: '+r.reportFile+' | download '+r.reportFile+';');
   ns.tprint('Latest report: download '+OUTPUT+';');return;
  }
@@ -109,15 +117,15 @@ export async function main(ns){
  if(requested>0){ns.tprint('Collecting NEXUS diagnostics for '+requested+' seconds. Leave NEXUS running.');await ns.sleep(requested*1000);}
  const last=requested>0?snapshot(ns):first;
  const config=read(ns,'nexus-settings.txt');
- const file=archiveName(ns,last.timeMs),started=localTimestamp(first.timeMs),completed=localTimestamp(last.timeMs);
- const report={formatVersion:2,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
+ const version=last.nexusVersion,file=archiveName(ns,last.timeMs,version),started=localTimestamp(first.timeMs),completed=localTimestamp(last.timeMs);
+ const report={formatVersion:3,nexusVersion:version,nexusVersionAtStart:first.nexusVersion,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
   sampled:requested>0?diff(first,last):{available:false,reason:'Snapshot only'},
   start:requested>0?{time:first.time,cash:first.cash,skills:first.skills,homeRam:first.homeRam,controllerPhase:first.controller.phase,controllerVersion:first.controller.version}:null,
   current:last,settings:config,homeUpgrade:last.controller.homeProgress??last.controller.bootstrapInfo?.homeProgress??null,
   moduleStatus:Object.fromEntries(FILES.map(f=>[f,read(ns,f)]))};
  const content=JSON.stringify(report,null,2);
  await ns.write(file,content,'w');await ns.write(OUTPUT,content,'w');
- ns.tprint('NEXUS diagnostics completed: '+completed.local);
+ ns.tprint('NEXUS '+(version||'version unknown')+' diagnostics completed: '+completed.local);
  ns.tprint('Archived report: '+file+'; latest: '+OUTPUT);
  ns.tprint('Download with: download '+file+'; or download '+OUTPUT+';');
 }
