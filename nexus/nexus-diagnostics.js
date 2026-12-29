@@ -95,6 +95,44 @@ function diff(a,b){
  }
  return {available:true,seconds:round(seconds),netCashChange:round(b.cash-a.cash),netCashPerSecond:round((b.cash-a.cash)/seconds),hackingLevelChange:b.skills.hacking-a.skills.hacking,homeRamChange:b.homeRam.max-a.homeRam.max,sourceRatesPerSecond:sourceRates};
 }
+// Lightweight sampling points. Full network scans are only done at the endpoints.
+function samplePoint(ns){
+ const reset=ns.getResetInfo(),player=ns.getPlayer();
+ return {timeMs:Date.now(),nodeResetAt:reset.lastNodeReset,augmentationResetAt:reset.lastAugReset,
+  cash:ns.getServerMoneyAvailable('home'),skills:player.skills,homeRam:{max:ns.getServerMaxRam('home')},
+  moneySourcesSinceInstall:safe(()=>ns.getMoneySources().sinceInstall,{})||{}};
+}
+async function observe(ns,first,requested){
+ let remaining=requested*1000,prev=first,acceptedMs=0,excludedMs=0,gaps=0,invalid=0,cash=0,level=0,ram=0;
+ const sums={},coverage={};
+ while(remaining>0){
+  const chunk=Math.min(remaining,30000);
+  await ns.sleep(chunk);
+  const next=samplePoint(ns),dt=next.timeMs-prev.timeMs;
+  // A long delay could be suspend, background throttling, or a clock jump.
+  // Do not assume the game was active OR inactive during that interval.
+  const delayed=dt>chunk+Math.max(5000,chunk*.5);
+  const reset=prev.augmentationResetAt!==next.augmentationResetAt||prev.nodeResetAt!==next.nodeResetAt;
+  if(delayed||dt<=0||reset){
+   if(delayed)gaps++;else invalid++;
+   excludedMs+=Math.max(0,dt);
+   ns.print('Diagnostics: excluded delayed or invalid interval ('+round(dt/1000)+' seconds); continuing sampling.');
+  }else{
+   acceptedMs+=dt;remaining=Math.max(0,remaining-chunk);
+   cash+=next.cash-prev.cash;level+=next.skills.hacking-prev.skills.hacking;ram+=next.homeRam.max-prev.homeRam.max;
+   for(const [key,value] of Object.entries(next.moneySourcesSinceInstall)){
+    const old=prev.moneySourcesSinceInstall[key];
+    if(Number.isFinite(value)&&Number.isFinite(old)){sums[key]=(sums[key]||0)+value-old;coverage[key]=(coverage[key]||0)+dt;}
+   }
+  }
+  prev=next;
+ }
+ const seconds=acceptedMs/1000,sourceRates={};
+ for(const [key,value] of Object.entries(sums))if(coverage[key]===acceptedMs&&acceptedMs>0)sourceRates[key]=round(value/seconds);
+ return {requestedSeconds:requested,observedSeconds:round(seconds),excludedIntervalSeconds:round(excludedMs/1000),delayedIntervals:gaps,invalidIntervals:invalid,
+  note:'Observed intervals are timely script wakeups, not proof of active gameplay. Delayed intervals are excluded from observed rates; wall-clock sample includes all intervals.',
+  observed:seconds>0?{available:true,seconds:round(seconds),netCashChange:round(cash),netCashPerSecond:round(cash/seconds),hackingLevelChange:level,homeRamChange:ram,sourceRatesPerSecond:sourceRates}:{available:false,reason:'No valid intervals'}};
+}
 /** @param {NS} ns */
 export async function main(ns){
  if(ns.getHostname()!=='home'){ns.tprint('Run nexus-diagnostics.js on HOME.');return;}
@@ -108,29 +146,29 @@ export async function main(ns){
   ns.tprint('Last diagnostics run completed: '+time+' | NEXUS '+(recorded||'version unknown'));
   ns.tprint('Current NEXUS version: '+(current||'Unknown')+(current&&recorded&&current!==recorded?' (report was recorded on '+recorded+')':''));
   if(r.reportFile&&ns.fileExists(r.reportFile,'home'))ns.tprint('Archived report: '+r.reportFile+' | download '+r.reportFile+';');
+  if(r.sampling)ns.tprint('Observed '+r.sampling.observedSeconds+'s; excluded '+r.sampling.excludedIntervalSeconds+'s of delayed/invalid intervals.');
   ns.tprint('Latest report: download '+OUTPUT+';');return;
  }
  const requested=Number(ns.args[0]??30);
  if(!Number.isFinite(requested)||requested<0||requested>Number.MAX_SAFE_INTEGER/1000){ns.tprint('Sample time must be a nonnegative number of seconds within the supported numeric range.');return;}
  ns.disableLog('ALL');
- const first=snapshot(ns);
+ const first=snapshot(ns);let sampling=null;
  if(requested>0){
   ns.tprint('Collecting NEXUS diagnostics for '+requested+' seconds. Leave NEXUS running.');
-  // Bound each timer so long samples cannot overflow the underlying JS timer.
-  let remaining=requested*1000;
-  while(remaining>0){const chunk=Math.min(remaining,3600000);await ns.sleep(chunk);remaining-=chunk;}
+  sampling=await observe(ns,first,requested);
  }
  const last=requested>0?snapshot(ns):first;
  const config=read(ns,'nexus-settings.txt');
  const version=last.nexusVersion,file=archiveName(ns,last.timeMs,version),started=localTimestamp(first.timeMs),completed=localTimestamp(last.timeMs);
- const report={formatVersion:3,nexusVersion:version,nexusVersionAtStart:first.nexusVersion,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
-  sampled:requested>0?diff(first,last):{available:false,reason:'Snapshot only'},
+ const report={formatVersion:4,nexusVersion:version,nexusVersionAtStart:first.nexusVersion,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
+  sampled:requested>0?diff(first,last):{available:false,reason:'Snapshot only'},sampling,
   start:requested>0?{time:first.time,cash:first.cash,skills:first.skills,homeRam:first.homeRam,controllerPhase:first.controller.phase,controllerVersion:first.controller.version}:null,
   current:last,settings:config,homeUpgrade:last.controller.homeProgress??last.controller.bootstrapInfo?.homeProgress??null,
   moduleStatus:Object.fromEntries(FILES.map(f=>[f,read(ns,f)]))};
  const content=JSON.stringify(report,null,2);
  await ns.write(file,content,'w');await ns.write(OUTPUT,content,'w');
  ns.tprint('NEXUS '+(version||'version unknown')+' diagnostics completed: '+completed.local);
+ if(sampling)ns.tprint('Observed '+sampling.observedSeconds+' seconds; excluded '+sampling.excludedIntervalSeconds+' seconds across '+(sampling.delayedIntervals+sampling.invalidIntervals)+' delayed/invalid interval(s).');
  ns.tprint('Archived report: '+file+'; latest: '+OUTPUT);
  ns.tprint('Download with: download '+file+'; or download '+OUTPUT+';');
 }
