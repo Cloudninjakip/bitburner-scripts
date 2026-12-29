@@ -117,7 +117,7 @@ for(const [max,expected] of [[32,'nexus-boot.js'],[128,'nexus-supervisor.js']]){
  try{await launcher(ns);}catch(e){assert.equal(e.message,'SPAWN');}assert.equal(spawned,expected);
 }
 console.log('PASS: launcher picks bootstrap at 32 GB and full controller when it fits');
-const {cashAction,efficientCashActions,preparationCaps,priorityCashPlan,priorityCashCaps}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
+const {cashAction,efficientCashActions,preparationCaps,priorityCashPlan,priorityCashCaps,sustainableCashPlan,sustainableAction}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
 const early={m:1e6,money:40000,diff:2,wt:10000,ht:2500,gt:8000,pct:.01,chance:.8,growDouble:30,weakenPerThread:.05};
 assert.equal(cashAction(early,[8,8,8],.25,false).i,0,'harvest low but real cash first');
 assert.equal(cashAction({...early,chance:.2,diff:15},[8,8,8],.25,true).i,2,'weaken only if necessary');
@@ -143,6 +143,18 @@ assert.equal(priorityCashCaps([199,193,193],effCosts,priority,'zer0',.89,5.1,338
 assert.deepEqual(priorityCashCaps([199,193,193],effCosts,priority,'n00dles',17,5.1,338.3),[199,193,193],'priority target may use reserved RAM');
 assert.deepEqual(priorityCashCaps([199,193,193],effCosts,priority,'other',priority.score,5.1,338.3),[199,193,193],'similarly good target can compete');
 assert(priorityCashCaps([300,290,290],effCosts,priority,'zer0',.89,5.1,510)[0]>0,'allow slow work with surplus capacity');
+const tired={...healthy,money:184101.25,diff:15.185,ht:6138,gt:19641,wt:24551,pct:.00086867,growDouble:10.03};
+const richSlow={h:'crush-fitness',m:114633177,money:30117658,diff:.206,ht:94741,gt:303173,wt:378966,pct:.00014367,chance:.5644,growDouble:782.88,weakenPerThread:.05};
+const lane=sustainableCashPlan([tired,richSlow],1280.6,.25,effCosts);
+assert.equal(lane.host,'n00dles');assert.equal(lane.action,2);assert(lane.n>=280,'repair security rather than repeatedly using 12 threads');
+assert.equal(sustainableAction(lane,[7,12,12]),null,'wait for sufficient RAM rather than tiny prep');
+assert(sustainableAction(lane,[300,300,300]).n>=280);
+assert.equal(priorityCashCaps([300,300,300],effCosts,lane,'crush-fitness',100,0,450)[0],0,'even similar-scoring slow jobs respect renewable lane');
+const recovered=sustainableCashPlan([{...tired,diff:.1,money:100000}],1280.6,.25,effCosts);
+assert.equal(recovered.action,1);assert(recovered.ram>400,'keep future hack RAM protected during grow');
+const harvest=sustainableCashPlan([{...tired,diff:.1}],1280.6,.25,effCosts);
+assert.equal(harvest.action,0);assert.equal(sustainableAction(harvest,[7,12,12]),null);assert(sustainableAction(harvest,[300,300,300]).n>250);
+console.log('PASS: report regression: sustainable lane restores security and prevents fragmented hacks');
 console.log('PASS: report regression: reserve reclaimable capacity for high-return n00dles');
 console.log('PASS: report regression: depleted servers recover despite other slow prep tasks');
 console.log('PASS: cash-first decisions and necessary prep, measured RAM-time ranking');
@@ -203,7 +215,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.6'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.7'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -241,15 +253,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.7'));assert(!newerVersion('3.1.6'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.8'));assert(!newerVersion('3.1.7'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.6',true,false],['3.1.7',false,false],['3.1.7',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.7',true,false],['3.1.8',false,false],['3.1.8',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.7 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.8 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.6'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.7'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -436,6 +448,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  assert.deepEqual(solve('Spiralize Matrix',[[1],[2],[3]]),[1,2,3]);
  assert.deepEqual(solve('Spiralize Matrix',[[1,2,3]]),[1,2,3]);
  assert.equal(solve('Algorithmic Stock Trader II',[7,1,5,3,6,4]),7);
+ assert.equal(solve('Algorithmic Stock Trader I',[7,1,5,3,6,4]),5);
+ assert.equal(solve('Algorithmic Stock Trader I',[8,6,4,2]),0);
+ assert.equal(solve('Total Number of Primes',[0,20]),8);
+ assert.equal(solve('Total Number of Primes',[2,2]),1);
+ assert.equal(solve('Total Number of Primes',[0,1]),0);
+ assert.equal(solve('Total Number of Primes',[0,1000000]),78498);
+ assert.equal(solve('Total Number of Primes',[0,6000000]),412849);
+ assert.equal(solve('Array Jumping Game',[2,0,1]),1);
+ assert.equal(solve('Array Jumping Game',[1,0,1]),0);
  console.log('PASS: reported BN4 256GB/1236GB scenario selects cash-first engine, preserves regular dashboard, promotes to batch; four observed contract types solved');
 }
 
