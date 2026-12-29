@@ -1,5 +1,5 @@
 /** NEXUS diagnostics: read-only gameplay telemetry; writes a versioned, dated report and nexus-diagnostics.txt (latest).
- * Usage: run nexus-diagnostics.js [sampleSeconds]; default 30, 0 for snapshot.
+ * Usage: run nexus-diagnostics.js [sampleSeconds]; default 30, 0 for snapshot; long samples supported.
  */
 const OUTPUT='nexus-diagnostics.txt';
 function localTimestamp(ms){
@@ -98,7 +98,7 @@ function diff(a,b){
 /** @param {NS} ns */
 export async function main(ns){
  if(ns.getHostname()!=='home'){ns.tprint('Run nexus-diagnostics.js on HOME.');return;}
- if(ns.args.includes('--help')||ns.args.includes('help')){ns.tprint('Usage: run nexus-diagnostics.js [sampleSeconds|latest]; default 30, 0 for immediate snapshot, latest to show the last report time and NEXUS version. Output: timestamped report and '+OUTPUT);return;}
+ if(ns.args.includes('--help')||ns.args.includes('help')){ns.tprint('Usage: run nexus-diagnostics.js [sampleSeconds|latest]; default 30, 0 for immediate snapshot, positive seconds for timed samples (including hours), latest to show the last report time and NEXUS version. Output: timestamped report and '+OUTPUT);return;}
  if(ns.args[0]==='latest'){
   const r=read(ns,OUTPUT);
   const current=installedVersion(ns,statusSummary(ns));
@@ -111,10 +111,15 @@ export async function main(ns){
   ns.tprint('Latest report: download '+OUTPUT+';');return;
  }
  const requested=Number(ns.args[0]??30);
- if(!Number.isFinite(requested)||requested<0||requested>300){ns.tprint('Sample time must be between 0 and 300 seconds.');return;}
+ if(!Number.isFinite(requested)||requested<0||requested>Number.MAX_SAFE_INTEGER/1000){ns.tprint('Sample time must be a nonnegative number of seconds within the supported numeric range.');return;}
  ns.disableLog('ALL');
  const first=snapshot(ns);
- if(requested>0){ns.tprint('Collecting NEXUS diagnostics for '+requested+' seconds. Leave NEXUS running.');await ns.sleep(requested*1000);}
+ if(requested>0){
+  ns.tprint('Collecting NEXUS diagnostics for '+requested+' seconds. Leave NEXUS running.');
+  // Bound each timer so long samples cannot overflow the underlying JS timer.
+  let remaining=requested*1000;
+  while(remaining>0){const chunk=Math.min(remaining,3600000);await ns.sleep(chunk);remaining-=chunk;}
+ }
  const last=requested>0?snapshot(ns):first;
  const config=read(ns,'nexus-settings.txt');
  const version=last.nexusVersion,file=archiveName(ns,last.timeMs,version),started=localTimestamp(first.timeMs),completed=localTimestamp(last.timeMs);
