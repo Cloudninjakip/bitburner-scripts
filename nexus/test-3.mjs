@@ -227,7 +227,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.9'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.10'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -265,15 +265,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.10'));assert(!newerVersion('3.1.9'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.11'));assert(!newerVersion('3.1.10'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.9',true,false],['3.1.10',false,false],['3.1.10',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.10',true,false],['3.1.11',false,false],['3.1.11',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.10 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.11 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.9'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.10'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -467,6 +467,35 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  assert.equal(solve('Total Number of Primes',[0,1]),0);
  assert.equal(solve('Total Number of Primes',[0,1000000]),78498);
  assert.equal(solve('Total Number of Primes',[0,6000000]),412849);
+ // New contracts reported by the 3.1.9 diagnostic. Check jump answers against
+ // independent shortest-path dynamic programming over all five-cell arrays.
+ for(let k=0;k<1024;k++){
+  const a=Array.from({length:5},(_,i)=>(k>>(2*i))&3);
+  const dist=Array(a.length).fill(Infinity);dist[0]=0;
+  for(let x=0;x<a.length;x++)for(let y=x+1;y<=Math.min(x+a[x],a.length-1);y++)dist[y]=Math.min(dist[y],dist[x]+1);
+  assert.equal(solve('Array Jumping Game II',a),Number.isFinite(dist.at(-1))?dist.at(-1):0);
+ }
+ assert.equal(solve('Array Jumping Game II',[2,3,1,1,4]),2);
+ assert.equal(solve('Array Jumping Game II',[3,2,1,0,4]),0);
+ assert.equal(solve('Compression I: RLE Compression','aaaaabccc'),'5a1b3c');
+ assert.equal(solve('Compression I: RLE Compression','aAaAaA'),'1a1A1a1A1a1A');
+ assert.equal(solve('Compression I: RLE Compression','111112333'),'511233');
+ assert.equal(solve('Compression I: RLE Compression','z'.repeat(19)),'9z9z1z');
+ for(let n=1;n<=100;n++){
+  const plain='a'.repeat(n)+'B'.repeat(101-n)+'12345';
+  const code=solve('Compression I: RLE Compression',plain);
+  let decoded='';for(let i=0;i<code.length;i+=2)decoded+=code[i+1].repeat(Number(code[i]));
+  assert.equal(decoded,plain);assert.equal(code.length,2*(Math.ceil(n/9)+Math.ceil((101-n)/9)+5));
+ }
+ assert.equal(solve('Encryption I: Caesar Cipher',['DE A XYZ',3]),'AB X UVW');
+ for(let shift=0;shift<26;shift++){
+  const plain='ABCDEFGHIJKLMNOPQRSTUVWXYZ ABC';
+  const code=solve('Encryption I: Caesar Cipher',[plain,shift]);
+  assert.equal(solve('Encryption I: Caesar Cipher',[code,(26-shift)%26]),plain);
+ }
+ assert.equal(solve('Encryption I: Caesar Cipher',['bad',3]),undefined);
+ assert.equal(solve('Array Jumping Game II',[2,-1,0]),undefined);
+ assert(!verifiedSingleTry('Array Jumping Game II',[2,3,1],1));
  assert.equal(solve('Array Jumping Game',[2,0,1]),1);
  assert.equal(solve('Array Jumping Game',[1,0,1]),0);
  assert(verifiedSingleTry('Array Jumping Game',[1,0,1],0));

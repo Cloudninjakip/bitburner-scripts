@@ -23,7 +23,7 @@ function archiveName(ns,ms,version){
 const FILES=[
  'nexus-supervisor.txt','nexus-startup.txt','nexus-home-info.txt','nexus-home-status.txt',
  'nexus-program-status.txt','nexus-cloud-info.txt','nexus-cloud-status.txt','nexus-hacknet-status.txt',
- 'nexus-contract-status.txt','nexus-stock-access.txt','nexus-update-status.txt',
+ 'nexus-contract-status.txt','nexus-stock-access.txt','nexus-update-status.txt','nexus-auto-diagnostics-status.txt',
  'nexus-boot-ports.txt','nexus-boot-income-status.txt','nexus-boot-income-plan.txt',
  'nexus-faction-unlock.txt','nexus-company-status.txt','nexus-aug-action.txt'
 ];

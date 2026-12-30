@@ -147,3 +147,8 @@ The Lite UI disables automatic Netscript logging before rendering, preventing re
 - When a renewable cash target is sufficiently prepared and its hack chance is high, launch a coordinated hack/grow/weaken wave using the existing lightweight workers. Reserve the whole wave's RAM and fall back to normal preparation when the target is not ready.
 - Allow an inherently single-attempt Array Jumping Game contract only when its answer independently passes a reachability check; keep the final-attempt protection for other contract types.
 - Preserve the automatic diagnostics and latest-report status behavior from 3.1.8.
+
+### 3.1.10 — more coding contracts and automatic diagnostic observability
+- The 3.1.9 report recorded $11,141/s hacking income and repeated healthy concurrent HGW waves, with 512 GB HOME. Keep the scheduler unchanged.
+- Add solvers for Array Jumping Game II, Compression I: RLE Compression, and Encryption I: Caesar Cipher (eight outstanding contracts in that report). Verify against independently calculated shortest paths, round-trip compression, and all Caesar shifts. Existing last-attempt protection and no-auto-retry policy remain unchanged.
+- Include the automatic diagnostics state file in completed reports to distinguish manual sampling, warm-up, and scheduling blockers.
