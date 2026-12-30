@@ -152,3 +152,8 @@ The Lite UI disables automatic Netscript logging before rendering, preventing re
 - The 3.1.9 report recorded $11,141/s hacking income and repeated healthy concurrent HGW waves, with 512 GB HOME. Keep the scheduler unchanged.
 - Add solvers for Array Jumping Game II, Compression I: RLE Compression, and Encryption I: Caesar Cipher (eight outstanding contracts in that report). Verify against independently calculated shortest paths, round-trip compression, and all Caesar shifts. Existing last-attempt protection and no-auto-retry policy remain unchanged.
 - Include the automatic diagnostics state file in completed reports to distinguish manual sampling, warm-up, and scheduling blockers.
+
+### 3.1.11 — startup cloud demand and contract scan clarity
+- The automatic 3.1.10 sample confirmed $17,886/s hacking and $19,888/s total income, 512 GB HOME, 1,644 GB network, and 80.17% average productive utilization with 95.8% current productive utilization.
+- Preserve the 85% sustained-demand gate; additionally recognize bursty productive demand at 80% average and 95% instantaneous utilization after at least 120 seconds of measured hacking income. For the new path, estimate incremental earnings from total capacity rather than productive RAM, with the existing 50% discount. Preserve opt-in, cash budget, payback limit, exact HOME quote, HOME ETA improvement and purchase cooldown.
+- Report when a contract scan completes with no contracts instead of writing an empty status. No change to contract answers or attempts.
