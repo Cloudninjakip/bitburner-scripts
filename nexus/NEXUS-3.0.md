@@ -142,3 +142,8 @@ The Lite UI disables automatic Netscript logging before rendering, preventing re
 - `run nexus-diagnostics.js latest;` now lists active automatic and manual samples, their recorded start timestamp and NEXUS version, elapsed wall time, checkpoint progress, and approximate completion time. It still shows the most recent completed report, even if another sample is running.
 - The collector maintains a compact active-sample registry refreshed every 30 seconds. Process checks prevent stale records from appearing as running samples. A pre-patch running sample has no exact start timestamp, so the command estimates from game-reported runtime if available.
 - This is a standalone diagnostic update, also bundled in the 3.1.8 installer; no controller restart or version bump is required. Regression tests cover active, completed, legacy and interrupted samples.
+
+### 3.1.9 — concurrent sustainable cash waves
+- When a renewable cash target is sufficiently prepared and its hack chance is high, launch a coordinated hack/grow/weaken wave using the existing lightweight workers. Reserve the whole wave's RAM and fall back to normal preparation when the target is not ready.
+- Allow an inherently single-attempt Array Jumping Game contract only when its answer independently passes a reachability check; keep the final-attempt protection for other contract types.
+- Preserve the automatic diagnostics and latest-report status behavior from 3.1.8.

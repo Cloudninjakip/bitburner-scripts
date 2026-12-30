@@ -117,7 +117,7 @@ for(const [max,expected] of [[32,'nexus-boot.js'],[128,'nexus-supervisor.js']]){
  try{await launcher(ns);}catch(e){assert.equal(e.message,'SPAWN');}assert.equal(spawned,expected);
 }
 console.log('PASS: launcher picks bootstrap at 32 GB and full controller when it fits');
-const {cashAction,efficientCashActions,preparationCaps,priorityCashPlan,priorityCashCaps,sustainableCashPlan,sustainableAction}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
+const {cashAction,efficientCashActions,preparationCaps,priorityCashPlan,priorityCashCaps,sustainableCashPlan,sustainableAction,sustainableWave,placeCashWave}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
 const early={m:1e6,money:40000,diff:2,wt:10000,ht:2500,gt:8000,pct:.01,chance:.8,growDouble:30,weakenPerThread:.05};
 assert.equal(cashAction(early,[8,8,8],.25,false).i,0,'harvest low but real cash first');
 assert.equal(cashAction({...early,chance:.2,diff:15},[8,8,8],.25,true).i,2,'weaken only if necessary');
@@ -154,6 +154,18 @@ const recovered=sustainableCashPlan([{...tired,diff:.1,money:100000}],1280.6,.25
 assert.equal(recovered.action,1);assert(recovered.ram>400,'keep future hack RAM protected during grow');
 const harvest=sustainableCashPlan([{...tired,diff:.1}],1280.6,.25,effCosts);
 assert.equal(harvest.action,0);assert.equal(sustainableAction(harvest,[7,12,12]),null);assert(sustainableAction(harvest,[300,300,300]).n>250);
+const waveTarget={...tired,money:191750.23,diff:.012,ht:5566,gt:17810,wt:22262,pct:.00102593,growDouble:5.317};
+const wavePlan=sustainableCashPlan([waveTarget],1299.9,.25,effCosts);
+const wave=sustainableWave(waveTarget,wavePlan,effCosts,1299.9*.46);
+assert(wave&&wave.threads[0]>=200&&wave.threads[1]>0&&wave.threads[2]>0);
+assert(wave.threads[2]*.05>=waveTarget.diff+wave.threads[0]*.002+wave.threads[1]*.004);
+assert(wave.ram<500);
+const place=placeCashWave([{h:'a',free:256},{h:'b',free:256}],effCosts,wave.threads);
+assert(place&&place.reduce((n,q)=>n+q.n,0)===wave.threads.reduce((a,b)=>a+b,0));
+assert.equal(placeCashWave([{h:'a',free:100}],effCosts,wave.threads),null);
+assert.equal(sustainableWave({...waveTarget,chance:.5},wavePlan,effCosts,600),null);
+assert.equal(sustainableWave({...waveTarget,money:1000},wavePlan,effCosts,600),null);
+console.log('PASS: report regression: cheap concurrent HGW wave fits and covers growth/security');
 console.log('PASS: report regression: sustainable lane restores security and prevents fragmented hacks');
 console.log('PASS: report regression: reserve reclaimable capacity for high-return n00dles');
 console.log('PASS: report regression: depleted servers recover despite other slow prep tasks');
@@ -215,7 +227,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.8'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.9'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -253,15 +265,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.9'));assert(!newerVersion('3.1.8'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.10'));assert(!newerVersion('3.1.9'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.8',true,false],['3.1.9',false,false],['3.1.9',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.9',true,false],['3.1.10',false,false],['3.1.10',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.9 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.10 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.8'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.9'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -421,7 +433,7 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
 {
  const {cashBridge}=await import(pathToFileURL(join(tmp,'nexus-start-plan.js')));
  const {main:supervise}=await import(pathToFileURL(join(tmp,'nexus-supervisor.js')));
- const {solve}=await import(pathToFileURL(join(tmp,'nexus-contracts.js')));
+ const {solve,verifiedSingleTry}=await import(pathToFileURL(join(tmp,'nexus-contracts.js')));
  const c={mode:'adaptive',earlyCash:true,bitNodeAware:true,reserve:0,enabled:true,hacking:true,paused:false};
  assert(cashBridge(c,4,92,1236,11.75,1.7),'reported BN4 scenario');
  assert(!cashBridge(c,4,300,3000,11.75,1.7),'promotion after skill and capacity increase');
@@ -457,6 +469,13 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  assert.equal(solve('Total Number of Primes',[0,6000000]),412849);
  assert.equal(solve('Array Jumping Game',[2,0,1]),1);
  assert.equal(solve('Array Jumping Game',[1,0,1]),0);
+ assert(verifiedSingleTry('Array Jumping Game',[1,0,1],0));
+ assert(verifiedSingleTry('Array Jumping Game',[2,0,1],1));
+ assert(!verifiedSingleTry('Array Jumping Game',[2,0,1],0));
+ assert(!verifiedSingleTry('Other',[2,0,1],1));
+ for(let a=0;a<4;a++)for(let b=0;b<4;b++)for(let c=0;c<4;c++)for(let d=0;d<4;d++){
+  const data=[a,b,c,d];assert(verifiedSingleTry('Array Jumping Game',data,solve('Array Jumping Game',data)));
+ }
  console.log('PASS: reported BN4 256GB/1236GB scenario selects cash-first engine, preserves regular dashboard, promotes to batch; four observed contract types solved');
 }
 
