@@ -117,7 +117,7 @@ for(const [max,expected] of [[32,'nexus-boot.js'],[128,'nexus-supervisor.js']]){
  try{await launcher(ns);}catch(e){assert.equal(e.message,'SPAWN');}assert.equal(spawned,expected);
 }
 console.log('PASS: launcher picks bootstrap at 32 GB and full controller when it fits');
-const {cashAction,efficientCashActions,preparationCaps,priorityCashPlan,priorityCashCaps,sustainableCashPlan,sustainableAction,sustainableWave,placeCashWave}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
+const {cashAction,efficientCashActions,preparationCaps,priorityCashPlan,priorityCashCaps,sustainableCashPlan,sustainableAction,sustainableWave,placeCashWave,recoveryCashPlan}=await import(pathToFileURL(join(tmp,'nexus-boot-plan.js')));
 const early={m:1e6,money:40000,diff:2,wt:10000,ht:2500,gt:8000,pct:.01,chance:.8,growDouble:30,weakenPerThread:.05};
 assert.equal(cashAction(early,[8,8,8],.25,false).i,0,'harvest low but real cash first');
 assert.equal(cashAction({...early,chance:.2,diff:15},[8,8,8],.25,true).i,2,'weaken only if necessary');
@@ -165,6 +165,20 @@ assert(place&&place.reduce((n,q)=>n+q.n,0)===wave.threads.reduce((a,b)=>a+b,0));
 assert.equal(placeCashWave([{h:'a',free:100}],effCosts,wave.threads),null);
 assert.equal(sustainableWave({...waveTarget,chance:.5},wavePlan,effCosts,600),null);
 assert.equal(sustainableWave({...waveTarget,money:1000},wavePlan,effCosts,600),null);
+const drained={h:'harakiri-sushi',m:11250000,money:3150.51,diff:0,ht:8482,gt:27144,wt:33930,pct:.000909,chance:1,growDouble:390.93,weakenPerThread:.05};
+const drained2={...drained,h:'foodnstuff',m:5625000,money:1413,diff:0,ht:4305,gt:13776,wt:17220,pct:.001026,growDouble:3127.42};
+const renew=recoveryCashPlan([waveTarget,drained,drained2],3835.5,.25,effCosts,'n00dles');
+assert.equal(renew.host,'harakiri-sushi');assert.equal(renew.action,1);assert(renew.ram<=3835.5*.22&&renew.n>=400);
+assert.equal(recoveryCashPlan([drained],1500,.25,effCosts),null);
+assert.equal(recoveryCashPlan([{...drained,money:drained.m}],3835.5,.25,effCosts),null);
+assert.equal(recoveryCashPlan([{...drained,diff:2}],3835.5,.25,effCosts).action,2);
+assert.equal(recoveryCashPlan([{...drained,chance:.5}],3835.5,.25,effCosts),null);
+assert.equal(recoveryCashPlan([{...drained,wt:70000,gt:56000,ht:17500}],3835.5,.25,effCosts),null);
+const restored={...drained,money:drained.m};
+const restoredPlan=sustainableCashPlan([restored],3835.5,.25,effCosts);
+const restoredWave=sustainableWave(restored,restoredPlan,effCosts,3835.5*.46);
+assert(restoredWave&&restoredWave.ram>restoredPlan.ram*1.15&&restoredWave.ram<=3835.5*.46);
+
 console.log('PASS: report regression: cheap concurrent HGW wave fits and covers growth/security');
 console.log('PASS: report regression: sustainable lane restores security and prevents fragmented hacks');
 console.log('PASS: report regression: reserve reclaimable capacity for high-return n00dles');
@@ -227,7 +241,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.12'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.13'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -265,15 +279,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.13'));assert(!newerVersion('3.1.12'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.14'));assert(!newerVersion('3.1.13'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.12',true,false],['3.1.13',false,false],['3.1.13',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.13',true,false],['3.1.14',false,false],['3.1.14',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.13 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.14 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.12'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.13'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
