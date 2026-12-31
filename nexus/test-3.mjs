@@ -227,7 +227,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.11'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.12'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -265,15 +265,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.12'));assert(!newerVersion('3.1.11'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.13'));assert(!newerVersion('3.1.12'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.11',true,false],['3.1.12',false,false],['3.1.12',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.12',true,false],['3.1.13',false,false],['3.1.13',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.12 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.13 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.11'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.12'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -431,12 +431,21 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
 
 // 3.1.2 report-driven BN4 cash bridge selection and contract regression.
 {
- const {cashBridge}=await import(pathToFileURL(join(tmp,'nexus-start-plan.js')));
+ const {cashBridge,batchTrialResult}=await import(pathToFileURL(join(tmp,'nexus-start-plan.js')));
  const {main:supervise}=await import(pathToFileURL(join(tmp,'nexus-supervisor.js')));
  const {solve,verifiedSingleTry}=await import(pathToFileURL(join(tmp,'nexus-contracts.js')));
  const c={mode:'adaptive',earlyCash:true,bitNodeAware:true,reserve:0,enabled:true,hacking:true,paused:false};
  assert(cashBridge(c,4,92,1236,11.75,1.7),'reported BN4 scenario');
- assert(!cashBridge(c,4,300,3000,11.75,1.7),'promotion after skill and capacity increase');
+ assert(cashBridge(c,4,305,1964,11.75,1.7),'3.1.11 premature promotion prevented');
+ assert(cashBridge(c,4,300,3000,11.75,1.7),'still insufficient timed worker capacity');
+ assert(!cashBridge(c,4,300,7000,11.75,1.7),'promotion after skill and capacity increase');
+ assert(!cashBridge(c,4,305,1964,1.7,1.7),'cheap timed workers do not need bridge');
+ const status=(age,actualMoney,moneyRam)=>({time:1000000,pipeline:{started:1000000-age,actualMoney,moneyRam}});
+ assert.equal(batchTrialResult(status(299999,0,0),1000000,19873),null);
+ assert.equal(batchTrialResult(status(300000,0,0),1000000,19873),'no money batches after 5 minutes');
+ assert.equal(batchTrialResult(status(600000,6000000,100),1000000,19873),'batch earnings below 80% of cash bridge');
+ assert.equal(batchTrialResult(status(600000,12000000,100),1000000,19873),'profitable trial');
+ assert.equal(batchTrialResult(status(600000,0,0),1020000,19873),null);
  assert(!cashBridge({...c,mode:'batch'},4,92,1236,11.75,1.7,true),'manual batch override');
  assert(!cashBridge(c,1,92,1236,11.75,1.7),'other BitNodes unchanged');
  assert(cashBridge(c,4,350,3000,11.75,1.7,true),'stalled engine fallback');
@@ -452,7 +461,8 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
   if(expected==='nexus-boot.js')assert.deepEqual(runs.at(-1).args,['supervised','no-ui']);
  }
  await route(92,1236,'nexus-boot.js','nexus-batch.js');
- await route(300,3000,'nexus-batch.js','nexus-boot.js');
+ await route(305,1964,'nexus-boot.js','nexus-batch.js');
+ await route(300,7000,'nexus-batch.js','nexus-boot.js');
  assert.equal(solve('Encryption II: Vigenère Cipher',['DASHBOARD','LINUX']),'OIFBYZIEX');
  assert.deepEqual(solve('Generate IP Addresses','25525511135').sort(),['255.255.11.135','255.255.111.35'].sort());
  assert.deepEqual(solve('Generate IP Addresses','0000'),['0.0.0.0']);
