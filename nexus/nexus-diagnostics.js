@@ -95,16 +95,27 @@ function diff(a,b){
  }
  return {available:true,seconds:round(seconds),netCashChange:round(b.cash-a.cash),netCashPerSecond:round((b.cash-a.cash)/seconds),hackingLevelChange:b.skills.hacking-a.skills.hacking,homeRamChange:b.homeRam.max-a.homeRam.max,sourceRatesPerSecond:sourceRates};
 }
+// A PID change means an interval straddles a controller restart or transition.
+// Attribute only intervals with matching controller identities at both endpoints.
+function enginePoint(ns){
+ const map={'nexus-boot.js':'cash-bridge','nexus-core.js':'basic','nexus-batch.js':'batch'};
+ const procs=ns.ps('home').filter(p=>map[p.filename]);
+ return procs.length===1?{name:map[procs[0].filename],pid:procs[0].pid}:null;
+}
+export function engineInterval(prev,next){
+ if(!prev||!next)return 'unknown';
+ return prev.name===next.name&&prev.pid===next.pid?prev.name:'transition';
+}
 // Lightweight sampling points. Full network scans are only done at the endpoints.
 function samplePoint(ns){
  const reset=ns.getResetInfo(),player=ns.getPlayer();
- return {timeMs:Date.now(),nodeResetAt:reset.lastNodeReset,augmentationResetAt:reset.lastAugReset,
+ return {timeMs:Date.now(),engine:enginePoint(ns),nodeResetAt:reset.lastNodeReset,augmentationResetAt:reset.lastAugReset,
   cash:ns.getServerMoneyAvailable('home'),skills:player.skills,homeRam:{max:ns.getServerMaxRam('home')},
   moneySourcesSinceInstall:safe(()=>ns.getMoneySources().sinceInstall,{})||{}};
 }
 async function observe(ns,first,requested,checkpoint){
  let remaining=requested*1000,prev=first,acceptedMs=0,excludedMs=0,gaps=0,invalid=0,cash=0,level=0,ram=0;
- const sums={},coverage={};
+ const sums={},coverage={},engines={};
  while(remaining>0){
   const chunk=Math.min(remaining,30000);
   await ns.sleep(chunk);
@@ -120,6 +131,10 @@ async function observe(ns,first,requested,checkpoint){
   }else{
    acceptedMs+=dt;remaining=Math.max(0,remaining-chunk);
    cash+=next.cash-prev.cash;level+=next.skills.hacking-prev.skills.hacking;ram+=next.homeRam.max-prev.homeRam.max;
+   const key=engineInterval(prev.engine,next.engine),row=engines[key]||(engines[key]={ms:0,hacking:0,coverage:0,netCash:0,intervals:0});
+   row.ms+=dt;row.intervals++;row.netCash+=next.cash-prev.cash;
+   const a=prev.moneySourcesSinceInstall.hacking,b=next.moneySourcesSinceInstall.hacking;if(Number.isFinite(a)&&Number.isFinite(b)){row.hacking+=b-a;row.coverage+=dt;}
+
    for(const [key,value] of Object.entries(next.moneySourcesSinceInstall)){
     const old=prev.moneySourcesSinceInstall[key];
     if(Number.isFinite(value)&&Number.isFinite(old)){sums[key]=(sums[key]||0)+value-old;coverage[key]=(coverage[key]||0)+dt;}
@@ -130,7 +145,8 @@ async function observe(ns,first,requested,checkpoint){
  }
  const seconds=acceptedMs/1000,sourceRates={};
  for(const [key,value] of Object.entries(sums))if(coverage[key]===acceptedMs&&acceptedMs>0)sourceRates[key]=round(value/seconds);
- return {requestedSeconds:requested,observedSeconds:round(seconds),excludedIntervalSeconds:round(excludedMs/1000),delayedIntervals:gaps,invalidIntervals:invalid,
+ const byEngine=Object.fromEntries(Object.entries(engines).map(([name,r])=>[name,{seconds:round(r.ms/1000),intervals:r.intervals,hackingIncome:r.coverage===r.ms?round(r.hacking):null,hackingPerSecond:r.coverage===r.ms?round(r.hacking*1000/r.ms):null,netCashChange:round(r.netCash)}]));
+ return {requestedSeconds:requested,observedSeconds:round(seconds),byEngine,engineNote:'Approximate attribution using matching controller PID at both 30-second interval endpoints; changed or unknown controllers reported separately.',excludedIntervalSeconds:round(excludedMs/1000),delayedIntervals:gaps,invalidIntervals:invalid,
   note:'Observed intervals are timely script wakeups, not proof of active gameplay. Delayed intervals are excluded from observed rates; wall-clock sample includes all intervals.',
   observed:seconds>0?{available:true,seconds:round(seconds),netCashChange:round(cash),netCashPerSecond:round(cash/seconds),hackingLevelChange:level,homeRamChange:ram,sourceRatesPerSecond:sourceRates}:{available:false,reason:'No valid intervals'}};
 }
@@ -194,7 +210,7 @@ export async function main(ns){
  const requested=Number(ns.args[0]??30);
  if(!Number.isFinite(requested)||requested<0||requested>Number.MAX_SAFE_INTEGER/1000){ns.tprint('Sample time must be a nonnegative number of seconds within the supported numeric range.');return;}
  ns.disableLog('ALL');
- const first=snapshot(ns);let sampling=null;
+ const first=snapshot(ns);first.engine=enginePoint(ns);let sampling=null;
  const checkpoint=async(remainingSeconds,observedSeconds)=>saveActive(ns,{startMs:first.timeMs,version:first.nexusVersion,argsKey:JSON.stringify(ns.args),requestedSeconds:requested,remainingSeconds,observedSeconds,updatedMs:Date.now()});
  await checkpoint(requested,0);
  if(requested>0){
@@ -204,9 +220,9 @@ export async function main(ns){
  const last=requested>0?snapshot(ns):first;
  const config=read(ns,'nexus-settings.txt');
  const version=last.nexusVersion,file=archiveName(ns,last.timeMs,version),started=localTimestamp(first.timeMs),completed=localTimestamp(last.timeMs);
- const report={formatVersion:4,autoSession:ns.args[1]==='auto'?String(ns.args[2]||''):null,nexusVersion:version,nexusVersionAtStart:first.nexusVersion,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
+ const report={formatVersion:5,autoSession:ns.args[1]==='auto'?String(ns.args[2]||''):null,nexusVersion:version,nexusVersionAtStart:first.nexusVersion,reportFile:file,timestamps:{startedLocal:started.local,completedLocal:completed.local,startedUTC:started.utc,completedUTC:completed.utc},note:'Read-only game telemetry. Cash rates include income and expenditure; this diagnostic uses a little HOME RAM while sampling. Missing values mean not available.',
   sampled:requested>0?diff(first,last):{available:false,reason:'Snapshot only'},sampling,
-  start:requested>0?{time:first.time,cash:first.cash,skills:first.skills,homeRam:first.homeRam,controllerPhase:first.controller.phase,controllerVersion:first.controller.version}:null,
+  start:requested>0?{time:first.time,cash:first.cash,skills:first.skills,homeRam:first.homeRam,controllerPhase:first.controller.phase,controllerVersion:first.controller.version,engine:first.engine}:null,
   current:last,settings:config,homeUpgrade:last.controller.homeProgress??last.controller.bootstrapInfo?.homeProgress??null,
   moduleStatus:Object.fromEntries(FILES.map(f=>[f,read(ns,f)]))};
  const content=JSON.stringify(report,null,2);

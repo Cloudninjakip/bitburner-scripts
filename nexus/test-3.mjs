@@ -13,7 +13,7 @@ try{
  writeFileSync(join(tmp,'package.json'),'{"type":"module"}');
  writeFileSync(join(tmp,'installer.mjs'),source);
  for(const [name,content] of Object.entries(files))writeFileSync(join(tmp,name),content.replace(/from '([^']+\.js)'/g,"from './$1'"));
-const {placements,chooseTargets,nextDeadline,processLimit,rolling,expandTargets,budgetPool,xpFillBudget}=await import(pathToFileURL(join(tmp,'nexus-pipeline.js')));
+const {placements,chooseTargets,nextDeadline,processLimit,rolling,expandTargets,budgetPool,xpFillBudget,warmStartTargets}=await import(pathToFileURL(join(tmp,'nexus-pipeline.js')));
 const {cloudDecision}=await import(pathToFileURL(join(tmp,'nexus-cloud.js')));
 const {main}=await import(pathToFileURL(join(tmp,'nexus-batch.js')));
 const r=[1.7,1.75,1.75],pool=[{h:'A',free:50},{h:'B',free:100}];
@@ -24,6 +24,24 @@ assert.equal(nextDeadline(1000,3000,2000,250),3500);
 assert.equal(nextDeadline(1000,5000,2000,250),5000);
 assert.equal(processLimit(1141820),6000);assert.equal(processLimit(1141820,0,40),10000);assert.equal(processLimit(1141820,500,40),500);assert.equal(xpFillBudget(1000,200,300,95),450);assert.equal(budgetPool(pool,80).reduce((sum,p)=>sum+p.free,0),80);
 assert.equal(chooseTargets([{host:'a',score:2,batchRam:50,time:1000},{host:'b',score:1,batchRam:50,time:1000}],10000,1000,250).length,2);
+// 3.1.16: approximate first-income estimates for the reported 16 TB BN4 trial.
+const warm=warmStartTargets([
+ {host:'the-hub',score:87.72,batchRam:7553.9,firstIncomeMs:800000},
+ {host:'phantasy',score:73.52,batchRam:5461.75,firstIncomeMs:180000},
+ {host:'omega-net',score:65,batchRam:6933,firstIncomeMs:510000},
+ {host:'max-hardware',score:44.58,batchRam:5615.9,firstIncomeMs:85000},
+ {host:'silver-helix',score:59.64,batchRam:6663.5,firstIncomeMs:480000},
+ {host:'invalid',score:1000,batchRam:Infinity,firstIncomeMs:1}
+]);
+assert.equal(warm[0].host,'max-hardware');assert.equal(warm.length,3);assert(!warm.some(r=>r.host==='invalid'));assert(warm.findIndex(r=>r.host==='phantasy')>0);
+console.log('PASS: BN4 focused warm-up selects quick revenue targets instead of dispersing preparation');
+const {engineInterval}=await import(pathToFileURL(join(tmp,'nexus-diagnostics.js')));
+assert.equal(engineInterval({name:'cash-bridge',pid:1},{name:'cash-bridge',pid:1}),'cash-bridge');
+assert.equal(engineInterval({name:'cash-bridge',pid:1},{name:'batch',pid:2}),'transition');
+assert.equal(engineInterval({name:'batch',pid:1},{name:'batch',pid:2}),'transition');
+assert.equal(engineInterval(null,{name:'batch',pid:2}),'unknown');
+
+
 assert.equal(rolling([{time:0,h:0},{time:1000,h:50},{time:2000,h:200}],2000,1000,'h').rate,150);
 const cc={enabled:true,cloud:true,hacking:true};
 assert(!cloudDecision(cc,{time:1000,pipeline:{capacity:1000,workerRam:2}},2000).ok);
@@ -241,7 +259,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.15'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.16'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -288,15 +306,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.16'));assert(!newerVersion('3.1.15'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.17'));assert(!newerVersion('3.1.16'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn,supervised=false] of [['3.1.15',true,false],['3.1.16',false,false],['3.1.16',true,true],['3.1.16',true,true,true]]){
+ for(const [remote,valid,wantSpawn,supervised=false] of [['3.1.16',true,false],['3.1.17',false,false],['3.1.17',true,true],['3.1.17',true,true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.16 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.17 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>supervised?[{filename:'nexus-supervisor.js',args:['auto-ui']},{filename:'nexus-boot.js',args:['supervised','no-ui']}]:[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,supervised?['restart','preserve-ui']:['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.15'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.16'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -486,7 +504,7 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  await route(92,1236,'nexus-boot.js','nexus-batch.js');
  await route(305,1964,'nexus-boot.js','nexus-batch.js');
  await route(300,7000,'nexus-batch.js','nexus-boot.js');
- // 3.1.15: HOME is full, a supervised cash bridge has no dashboard, and
+ // 3.1.16: HOME is full, a supervised cash bridge has no dashboard, and
  // an old updater accidentally passed no-ui to the supervisor.
  {
  const {main:open}=await import(pathToFileURL(join(tmp,'nexus-ui.js')));
