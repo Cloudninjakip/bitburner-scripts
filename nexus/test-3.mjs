@@ -225,7 +225,7 @@ async function simulateBoot(promote,saving=false,supervised=false){
   }
  };
  try{await boot(ns);}catch(e){assert.equal(e.message,'END');}finally{Date.now=original;}
- assert(reports.length>=20);assert(reports.some(r=>r.threads>0));assert(reports.some(r=>r.rooted===names.length));if(!supervised)assert(reports.some(r=>r.bootstrapInfo.ui));assert(money>1000,'bootstrap earns money');assert(saving?optionalRuns===0:optionalRuns>0,'cash saving defers spending only when enabled');assert(reports.some(r=>r.time<=(supervised?1015000:1005000)&&r.money>1000),'earn cash promptly');assert.equal(spawned,promote);
+ assert(reports.length>=20);assert(reports.some(r=>r.threads>0));assert(reports.some(r=>r.rooted===names.length));if(!supervised)assert(reports.some(r=>r.bootstrapInfo.ui));assert(money>1000,'bootstrap earns money');assert(saving&&!supervised?optionalRuns===0:optionalRuns>0,'cash saving defers spending until HOME goal');assert(reports.some(r=>r.time<=(supervised?1015000:1005000)&&r.money>1000),'earn cash promptly');assert.equal(spawned,promote);
  console.log(supervised?'PASS: supervised cash bridge':'PASS: 32 GB bootstrap',promote?'automatic handoff after RAM upgrade':'continued earnings', 'money',Math.round(money),'peak HOME RAM',peak.toFixed(2));
 }
 await simulateBoot(false);await simulateBoot(true);await simulateBoot(false,true);await simulateBoot(false,true,true);
@@ -241,7 +241,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.13'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.14'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -272,6 +272,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const raw={mode:'adaptive',bootSaveCash:true,homeBudget:50,homeTarget:256,cash:1e6,stock:true,cloud:true,hacknet:true};
  const boot=bootPolicy(raw,{singularity:true},bn4,true);
  assert.equal(boot.homeBudget,100);assert(boot.homeUpgrade&&boot.programs&&boot.contracts);assert(!boot.hacknet&&!boot.cloud&&!boot.stock);assert.equal(boot.programMode,'create-only');assert.equal(raw.homeBudget,50);
+ const after=bootPolicy({...raw,programMode:'purchase-first'},{singularity:true,homeCap:1024},bn4,true,256);
+ assert.equal(after.bootSaveCash,false);assert.equal(after.homeBudget,50);assert(after.cloud&&after.stock&&after.hacknet);assert.equal(after.programMode,'purchase-first');assert.equal(raw.bootSaveCash,true);
+ assert(bootPolicy({...raw,homeTarget:512},{singularity:true},bn4,true,256).bootSaveCash);
+ assert(!bootPolicy({...raw,homeTarget:1024},{singularity:true,homeCap:128},bn4,true,128).bootSaveCash);
+ const {runtimeSettings,homeSaving}=await import(pathToFileURL(join(tmp,'nexus-common.js')));
+ const mockGoal={args:[],read:()=> 'staged',getServerMaxRam:()=>256};
+ const accessGoal={singularity:true,homeCap:1024,profile:bn4};
+ assert(!homeSaving(mockGoal,raw,accessGoal));assert(runtimeSettings(mockGoal,raw,accessGoal).stock);
+ assert(homeSaving(mockGoal,{...raw,homeTarget:512},accessGoal));
  const hp=homeProgress(64,boot,4847597,bn4,null,21637);
  assert(Math.abs(hp.cost-31861958.97)<1);assert(hp.eta>1200&&hp.eta<1400);
  const bn8=economy({currentNode:8,ownedSF:new Map()});assert.equal(bootPolicy(raw,{singularity:false},bn8,true).mode,'xp');assert(bootPolicy(raw,{singularity:false},bn8,true).stock);
@@ -279,15 +288,15 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.14'));assert(!newerVersion('3.1.13'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.15'));assert(!newerVersion('3.1.14'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn] of [['3.1.13',true,false],['3.1.14',false,false],['3.1.14',true,true]]){
+ for(const [remote,valid,wantSpawn] of [['3.1.14',true,false],['3.1.15',false,false],['3.1.15',true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.14 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.15 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.13'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.14'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
@@ -553,6 +562,10 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  assert(!cloudDecision({...c,bootCloudInvest:false},s,now).ok);
  assert(!cloudDecision(c,{...s,bootstrapInfo:{...s.bootstrapInfo,rateWindowSeconds:30}},now).ok);
  assert(!cloudDecision(c,{...s,bootstrapInfo:{...s.bootstrapInfo,homeProgress:{...s.bootstrapInfo.homeProgress,remaining:0}}},now).ok);
+ const atGoal={...s,bootstrapInfo:{...s.bootstrapInfo,savingHome:false,homeProgress:{atGoal:true},netCashRateLong:1000000,productiveRam:600}};
+ const ordinary=cloudDecision(c,atGoal,now);assert(ordinary.ok&&!ordinary.early&&ordinary.bridge);
+ assert.equal(ordinary.perGB,atGoal.bootstrapInfo.hackingCashRateLong/atGoal.bootstrapInfo.workerCapacity*.5);
+ assert(!cloudDecision(c,{...atGoal,bootstrapInfo:{...atGoal.bootstrapInfo,hackingCashRateLong:0}},now).ok);
  assert(startupCloudBenefit(d,cash,3520000,64).ok);
  assert(!startupCloudBenefit(d,315000000,3520000,64).ok);
  const bn4=economy({currentNode:4,ownedSF:new Map()});assert(bootPolicy(c,{singularity:true},bn4,true).cloud);assert(!bootPolicy({...c,bootCloudInvest:false},{singularity:true},bn4,true).cloud);
