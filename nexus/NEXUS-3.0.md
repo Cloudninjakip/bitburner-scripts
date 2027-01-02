@@ -189,3 +189,8 @@ The Lite UI disables automatic Netscript logging before rendering, preventing re
 - BN4 adaptive automatic targeting with expensive timed workers now focuses on up to three targets at warm-up. Estimate time to first paid batch from current security, estimated growth requirements, available prep capacity and prepared weaken time; discount steady-state score by that estimate. Keep the selected targets until first income plus two minutes, with global prep budget 60% and per-target 35% (rather than 45%/22%). These are heuristics, not full simulator forecasts.
 - Explicit modes/targets and other BitNodes retain their normal selection policy. Keep existing trial rollback and XP preemption; no guarantee that timed batches outperform cheap workers yet.
 - Diagnostics format 5 adds per-engine measured income, cash change, and observed seconds using matching controller PID at 30-second sample boundaries. Transition/unknown intervals are separate, not arbitrarily attributed to an engine. Existing timestamps and latest command are retained.
+
+### 3.1.17 — progression-only program acquisition
+- Skip DeepScan V1/V2, ServerProfiler and AutoLink in automatic creation, Dark Web purchases, manual purchase recommendations and module RAM planning. Continue to acquire NUKE, all five port openers, Formulas and eligible BitVerse progression.
+- Existing programs and partial progress are preserved. NEXUS does not cancel an already-running program creation action, which may have been started manually.
+- Regression tests cover all acquisition modes, completion detection, remaining purchases and BitVerse eligibility.

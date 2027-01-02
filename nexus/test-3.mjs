@@ -259,7 +259,7 @@ const hosts={home:[{filename:'nexus-supervisor.js',pid:1},{filename:'nexus-batch
 const killed=[];
 const ns={pid:99,getHostname:()=> 'home',tprint(){},read:f=>files.get(f)||'',write:async(f,s)=>files.set(f,s),fileExists:(f,h)=>h==='home'?files.has(f):f==='nexus-h.js',rm:(f,h)=>{if(h==='home')files.delete(f);return true},scan:h=>h==='home'?['cloud']:['home'],hasRootAccess:()=>true,ps:h=>hosts[h],kill:id=>killed.push(id)};
 await main(ns);
-assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.16'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
+assert.deepEqual(killed,[1,1,2,4]);assert.equal(files.get('nexus-settings.txt'),previous);assert.equal(files.get('my-script.js'),'custom');assert.equal(files.get('nexus-v2-settings-backup.txt'),'older backup');assert([...files].some(([k,v])=>k.startsWith('nexus-settings-backup-')&&v===previous));assert(files.has('nexus-pipeline.js'));assert(files.get('dashboard.js').includes('NEXUS 3.1.17'));assert(!files.has('nexus-status.txt'));console.log('PASS: installer migration, settings/favor preservation, backup, unrelated scripts untouched');
 // Tail UI must disable auto logging before displaying controls or entering sleep.
 const {main:lite}=await import(pathToFileURL(join(tmp,'nexus-lite-ui.js')));
 const oldReact=globalThis.React;globalThis.React={createElement:()=>({})};
@@ -306,21 +306,45 @@ console.log('PASS: tail logging disabled before render and hotfix stops only Lit
  const plan=stagedStartupPlan(64,64,{mode:'adaptive',reserve:1},sc,true);
  assert(plan.full&&plan.ui==='lite'&&plan.dashboardRequired>64);
  assert.equal(stagedStartupPlan(32,32,{mode:'adaptive',reserve:1},sc,true).full,false);
- assert(newerVersion('3.1.17'));assert(!newerVersion('3.1.16'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
+ assert(newerVersion('3.1.18'));assert(!newerVersion('3.1.17'));assert(!newerVersion('3.0.5'));assert(!newerVersion('bad'));assert(!updateDue({autoUpdate:false},0,999999));
  const {main:check}=await import(pathToFileURL(join(tmp,'nexus-update-check.js')));
- for(const [remote,valid,wantSpawn,supervised=false] of [['3.1.16',true,false],['3.1.17',false,false],['3.1.17',true,true],['3.1.17',true,true,true]]){
+ for(const [remote,valid,wantSpawn,supervised=false] of [['3.1.17',true,false],['3.1.18',false,false],['3.1.18',true,true],['3.1.18',true,true,true]]){
   const data=new Map();let spawned=false,downloads=0;
   const mock={args:['now'],getHostname:()=> 'home',disableLog(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),tprint(){},
-   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.17 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
+   wget:async(url,dest)=>{downloads++;data.set(dest,dest.includes('version')?remote:valid?'/** NEXUS 3.1.18 — full installer and settings-preserving update. */ export async function main(ns){} Settings preserved.':'bad code');return true;},
    ps:()=>supervised?[{filename:'nexus-supervisor.js',args:['auto-ui']},{filename:'nexus-boot.js',args:['supervised','no-ui']}]:[{filename:'nexus-boot.js',args:['no-ui']}],getServerMaxRam:()=>64,getServerUsedRam:()=>44,getScriptRam:()=>5,getScriptName:()=> 'nexus-update-check.js',
    spawn:(f,opt,...args)=>{assert.equal(f,'nexus-auto-install.js');assert.deepEqual(args,supervised?['restart','preserve-ui']:['restart','preserve-ui','no-ui']);spawned=true;}};
-  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.16'?1:2);
+  await check(mock);assert.equal(spawned,wantSpawn);assert.equal(downloads,remote==='3.1.17'?1:2);
  }
  const {main:install}=await import(pathToFileURL(join(tmp,'installer.mjs')));
  const data=new Map([['nexus-settings.txt','{"enabled":true,"paused":true}']]);let restartArgs;
  await install({pid:9,args:['restart'],getHostname:()=> 'home',tprint(){},read:f=>data.get(f)||'',write:async(f,v)=>data.set(f,v),fileExists:f=>data.has(f),rm:f=>data.delete(f),scan:()=>[],hasRootAccess:()=>true,ps:()=>[],kill(){},spawn:(f,o,...a)=>{assert.equal(f,'start.js');restartArgs=a;}});
  assert.deepEqual(restartArgs,['keep-state']);assert.equal(data.get('nexus-settings.txt'),'{"enabled":true,"paused":true}');assert.equal(data.get('nexus-ui-mode.txt'),'tail');
  console.log('PASS: BN4/BN8/BN12 policy, HOME reserve and ETA, staged full engine, safe update validation, restart preserving pause/settings');
+}
+
+// 3.1.17: do not create or buy optional convenience programs.
+{
+ const {programCatalog,programQueue,programPurchases,programTask}=await import(pathToFileURL(join(tmp,'nexus-common.js')));
+ const skipped=['DeepscanV1.exe','DeepscanV2.exe','ServerProfiler.exe','AutoLink.exe'];
+ const progression=['NUKE.exe','BruteSSH.exe','FTPCrack.exe','relaySMTP.exe','HTTPWorm.exe','SQLInject.exe','Formulas.exe'];
+ assert.deepEqual(programCatalog.map(p=>p[0]),[...progression,'b1t_flum3.exe']);
+ const owned=new Set(progression);
+ const ns={getPlayer:()=>({skills:{hacking:2000,intelligence:0}}),ls:()=>[],getResetInfo:()=>({ownedAugs:new Map(),lastNodeReset:1,lastAugReset:2}),fileExists:f=>owned.has(f),getServerMoneyAvailable:()=>1e12,hasTorRouter:()=>true,read:()=>''};
+ const c={programs:true,programTor:true};
+ for(const programMode of ['create-only','purchase-first','buy-only']){
+  const settings={...c,programMode};
+  const list=programQueue(ns,{singularity:true,bitverse:false},settings);
+  assert(!list.some(p=>skipped.includes(p.name)));assert(list.every(p=>p.done));
+  assert.deepEqual(programPurchases(list,1e12,true),[]);
+  assert.equal(programTask(ns,settings,{singularity:true,bitverse:false}),'');
+ }
+ owned.delete('Formulas.exe');owned.delete('BruteSSH.exe');
+ const list=programQueue(ns,{singularity:true,bitverse:true},c);
+ assert(list.some(p=>p.name==='b1t_flum3.exe'&&p.ready));
+ assert.deepEqual(programPurchases(list,1e12,true).map(p=>p.name),['BruteSSH.exe','Formulas.exe']);
+ assert.equal(programTask(ns,c,{singularity:true,bitverse:false}),'nexus-program-buy.js');
+ console.log('PASS: progression-only program queue, buy/creation filters, BitVerse preserved');
 }
 
 // 3.0.8 regression: loading a module is insufficient; actually execute its main.
